@@ -2,7 +2,9 @@
 
 | Teil | Herkunft | Lizenz |
 |---|---|---|
-| `vendor/chibi/`, `modelle/` | chibi-runtime 0.6.0 mit chibi-asr, chibi-tts und chibi-yomi | Apache 2.0, siehe `vendor/chibi/LICENSE` |
+| `vendor/chibi/`, `modelle/chibi-*` | chibi-runtime 0.6.0 mit chibi-asr, chibi-tts und chibi-yomi | Apache 2.0, siehe `vendor/chibi/LICENSE` |
+| `vendor/bergamot/` | [bergamot-translator](https://github.com/browsermt/bergamot-translator) 0.4.9, unverändert | MPL 2.0, siehe `vendor/bergamot/LICENSE` |
+| `modelle/uebersetzer-*` | Übersetzungsmodelle Japanisch–Englisch und Englisch–Deutsch (base-memory) von [Firefox Translations](https://github.com/mozilla/translations), Mozilla, unverändert | MPL 2.0, siehe `vendor/bergamot/LICENSE` |
 | `vendor/tesseract/` | tesseract.js 6.0.1, tesseract.js-core 6.0.0, Sprachdaten `jpn` und `deu` 4.0.0 | Apache 2.0, siehe dort |
 | `data/bilder.json`, `data/bilder-alle.json` | [Fluent Emoji](https://github.com/microsoft/fluentui-emoji) (Flat) von Microsoft, zum Teil zusammengesetzt | MIT, siehe `fluent-emoji-LICENSE.txt` |
 | Flaggen in `data/bilder.json` | [circle-flags](https://github.com/HatScripts/circle-flags) 1.2.15 von HatScripts | MIT, siehe `circle-flags-LICENSE.txt` |

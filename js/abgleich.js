@@ -7,6 +7,8 @@ export const istKana = (s) => /^[ぁ-ゖァ-ヺー・\s]+$/.test(s);
 export const hatJapanisch = (s) => /[ぁ-ゖァ-ヺ一-龯々]/.test(s);
 export const istKatakana = (s) => /^[ァ-ヺー・]+$/.test(s);
 
+/** Japanischer Text ohne Satzzeichen, etwa um Sätze zu vergleichen. */
+export const nackt = (s) => (s || '').replace(/[\s。、！？!?…]/g, '');
 // Satzzeichen und Leerzeichen spielen keine Rolle.
 const glatt = (s) => hira(s).toLowerCase().replace(/[\s。、.,！？!?「」『』・'’"~〜\-]/g, '');
 

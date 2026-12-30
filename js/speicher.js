@@ -62,14 +62,14 @@ export function pruefen(x) {
     if (!e || typeof e !== 'object') continue;
     const n = { s: Math.min(6, zahl(e.s)), d: zahl(e.d), r: zahl(e.r), f: zahl(e.f), z: zahl(e.z) };
     if (e.x) n.x = zahl(e.x); if (e.g) n.g = zahl(e.g); if (e.p) n.p = 1;
-    s[feld][text(id, 120)] = n;
+    s[feld][text(id, 160)] = n;
   }
   for (const [t, d] of Object.entries(x.tage ?? {})) {
-    if (/^\d+$/.test(t) && d) s.tage[t] = { n: zahl(d.n), r: zahl(d.r), f: zahl(d.f), ...(Array.isArray(d.e) ? { e: d.e.map((i) => text(i, 120)) } : {}), ...(d.m ? { m: zahl(d.m) } : {}) };
+    if (/^\d+$/.test(t) && d) s.tage[t] = { n: zahl(d.n), r: zahl(d.r), f: zahl(d.f), ...(Array.isArray(d.e) ? { e: d.e.map((i) => text(i, 160)) } : {}), ...(d.m ? { m: zahl(d.m) } : {}) };
   }
   for (const w of Array.isArray(x.eigene) ? x.eigene : []) {
     if (!w?.id || !w.jp || !w.k || !w.de) continue;
-    s.eigene.push({ id: text(w.id, 120), t: 'eigene', eigen: 1, de: text(w.de), jp: text(w.jp, 40), k: text(w.k, 40),
+    s.eigene.push({ id: text(w.id, 160), t: 'eigene', eigen: 1, de: text(w.de, 120), jp: text(w.jp, 48), k: text(w.k, 100),
       ...(w.p ? { p: text(w.p, 60).replace(/[^a-z0-9-]/g, '') } : {}), ...(BILD.test(w.bild ?? '') ? { bild: w.bild } : {}) });
   }
   const w = x.wahl ?? {};
