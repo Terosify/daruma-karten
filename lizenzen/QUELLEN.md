@@ -9,6 +9,7 @@
 | Reihenfolge der Wörter in `data/woerter.json` | Häufigkeiten aus [wordfreq](https://github.com/rspeer/wordfreq) 3.1.1 von Robyn Speer; Liste zu JLPT N5 aus [open-anki-jlpt-decks](https://github.com/jamsinclair/open-anki-jlpt-decks), nach tanos.co.uk | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); CC BY |
 | Deutsche Suchwörter in `data/bilder-alle.json` | emojibase-data 16.0.3 | MIT, siehe `emojibase-LICENSE.txt` |
 | `data/woerterbuch.tsv` | [JMdict](https://www.edrdg.org/wiki/index.php/JMdict-EDICT_Dictionary_Project) der Electronic Dictionary Research and Development Group, über jmdict-simplified, gekürzt und umgeformt | [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), [Lizenz der EDRDG](https://www.edrdg.org/edrdg/licence.html). Die Datei steht unter derselben Lizenz. |
+| Strichfolge in `data/kanji.json` und `data/kanji-mehr.json` | [KanjiVG](https://kanjivg.tagaini.net/), © 2009–2011 Ulrich Apel, Koordinaten gerundet, nur die Striche übernommen | [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Beide Dateien stehen unter derselben Lizenz. Die deutschen Bedeutungen sind selbst verfasst. |
 | Gleichklingende Wörter in `data/woerter.json` | mecab-ipadic über kuromoji | siehe `ipadic-NOTICE.md` |
 | `fonts/nunito-*` | Nunito | SIL OFL 1.1, siehe `nunito-OFL.txt` |
 | `fonts/mplus-*` | M PLUS Rounded 1c | SIL OFL 1.1, siehe `mplus-rounded-1c-OFL.txt` |

@@ -20,7 +20,7 @@ const kv = async (art, f) => {
 export const VORGABE = {
   neu: 5, aus: [], ruby: true, umschrift: false, vorlesen: false, autoMikro: false, toene: true, langsam: false, stimme: 'auto',
 };
-export const leer = () => ({ v: 1, rev: 0, stand: {}, tage: {}, eigene: [], wahl: { ...VORGABE } });
+export const leer = () => ({ v: 1, rev: 0, stand: {}, kanji: {}, tage: {}, eigene: [], wahl: { ...VORGABE } });
 
 export let S = leer();
 export async function laden() {
@@ -58,11 +58,11 @@ export function pruefen(x) {
   if (!x || typeof x !== 'object' || x.v !== 1 || typeof x.stand !== 'object') throw new Error('Das ist keine Sicherung dieser App.');
   const s = leer();
   s.rev = zahl(x.rev);
-  for (const [id, e] of Object.entries(x.stand)) {
+  for (const feld of ['stand', 'kanji']) for (const [id, e] of Object.entries(x[feld] ?? {})) {
     if (!e || typeof e !== 'object') continue;
     const n = { s: Math.min(6, zahl(e.s)), d: zahl(e.d), r: zahl(e.r), f: zahl(e.f), z: zahl(e.z) };
     if (e.x) n.x = zahl(e.x); if (e.g) n.g = zahl(e.g); if (e.p) n.p = 1;
-    s.stand[text(id, 120)] = n;
+    s[feld][text(id, 120)] = n;
   }
   for (const [t, d] of Object.entries(x.tage ?? {})) {
     if (/^\d+$/.test(t) && d) s.tage[t] = { n: zahl(d.n), r: zahl(d.r), f: zahl(d.f), ...(Array.isArray(d.e) ? { e: d.e.map((i) => text(i, 120)) } : {}), ...(d.m ? { m: zahl(d.m) } : {}) };

@@ -91,3 +91,39 @@ export function serie(tage, heute) {
   for (let t = da(heute) ? heute : heute - 1; da(t); t--) n++;
   return n;
 }
+
+// ---------- Kanji-Modus: eigener Lernstand je Wort in Kanji-Schreibweise ----------
+export const zeichenIn = (jp) => [...new Set(jp.match(/[々\u3400-\u4dbf\u4e00-\u9fff]/g) ?? [])];
+
+/** Frei ist ein Wort mit Kanji, das an zwei Tagen richtig war oder als bekannt gilt. Begonnenes bleibt frei, Pausiertes nicht. */
+export function kanjiFrei(w, stand, kanji) {
+  if (!zeichenIn(w.jp).length) return false;
+  const e = stand[w.id];
+  return !e?.p && (!!kanji[w.id] || (!!e && (e.r >= 2 || e.s >= 4)));
+}
+export function kanjiStapel(woerter, stand, kanji, heute) {
+  const frei = woerter.filter((w) => kanjiFrei(w, stand, kanji));
+  const faellig = frei.filter((w) => { const e = kanji[w.id]; return e && e.g !== heute && e.d <= heute; }).sort((a, b) => schwaeche(kanji[b.id]) - schwaeche(kanji[a.id]));
+  return { frei, faellig, neu: frei.filter((w) => !kanji[w.id]) };
+}
+/** Eine Runde: erst Fälliges, dann Neues, in gemischter Folge. */
+export const RUNDE = 10;
+export const kanjiRunde = ({ faellig, neu }, zufall = Math.random) => mischen([...faellig, ...neu].slice(0, RUNDE), zufall);
+
+/** Ab drei richtigen Tagen ist das Bild verdeckt, außer die Schreibung hat mehrere gängige Lesungen. */
+export const bildVerdeckt = (w, e, woerter) => !!e && e.s >= 3 && !w.b && !woerter.some((x) => x !== w && x.jp === w.jp);
+
+/** Mit aufgedecktem Bild gewusst: richtig, aber die Stufe steigt nicht. */
+export function werteMitBild(alt, heute, zufall = Math.random) {
+  const e = werte(alt, true, heute, zufall);
+  if (alt && e.s > alt.s) { e.s = Math.max(1, alt.s); e.d = heute + streuung(TAGE[e.s], zufall); }
+  return e;
+}
+
+/** Wie gut ein einzelnes Zeichen sitzt, abgeleitet aus den freigeschalteten Wörtern mit ihm: 0 neu, 1 am Anfang, 2 wird besser, 3 sitzt in allen. */
+export function zeichenStufe(woerter, kanji) {
+  const e = woerter.map((w) => kanji[w.id]).filter(Boolean);
+  if (!e.length) return 0;
+  if (woerter.every((w) => kanji[w.id]?.s >= 4)) return 3;
+  return e.reduce((n, x) => n + x.s, 0) / e.length < 2 ? 1 : 2;
+}

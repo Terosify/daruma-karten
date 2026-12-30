@@ -74,6 +74,9 @@ function varianten(s) {
   return aus;
 }
 
+/** Fürs Kanji-Lesen zählt nur die Lesung: keine Synonyme und nicht die Schreibung selbst. */
+export const nurLesung = (w) => ({ jp: w.k, k: w.k, a: w.l, r: w.r, schrift: w.b ? '' : glatt(w.jp), f: w.f });
+
 const formen = (w) => (w._f ??= new Set([w.jp, w.k, ...(w.a ?? []), ...(w.g ?? [])].map(glatt)));
 const lesungen = (w) => (w._l ??= [w.k, ...(w.a ?? []).filter(istKana)]);
 const klang = (w) => (w._k ??= lesungen(w).map(laute));
@@ -91,6 +94,10 @@ export function pruefeSprache(gehoert, wort, alle) {
   const h = [...varianten(gehoert.kana || '')].map(laute);
   const nah = (w) => Math.min(...klang(w).flatMap((k) => h.map((x) => abstand(x, k))));
   const d = nah(wort);
+  // Typische Fehllesungen, etwa きゅうがつ für 九月, liegen nah am Richtigen und zählen trotzdem nicht.
+  if (wort.f?.some((x) => h.some((y) => abstand(y, laute(x)) < d - 0.02))) return { ok: false, d };
+  // Undeutlich gehört, aber die Erkennung kommt selbst auf das Wort: zählt, wenn auch der Klang ungefähr passt.
+  if (wort.schrift && d <= 0.6 && texte.some((x) => varianten(x).has(wort.schrift))) return { ok: true, genau: true };
   if (d > 0.4) return { ok: false, d };
   for (const w of alle) if (w !== wort && nah(w) < d - 0.02) return { ok: false, d };
   return { ok: true, d };
