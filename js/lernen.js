@@ -1,0 +1,92 @@
+// Lernlogik: wann welches Wort wieder drankommt. Reine Funktionen, ohne Bildschirm und Speicher.
+//
+// Ein Eintrag je Wort: s = Stufe 0–6, d = Tag der nächsten Abfrage, r/f = richtig/falsch gezählt,
+// z = zuletzt geübt, x = Tag des letzten Fehlers, g = Tag, an dem es für heute geschafft war, p = pausiert.
+
+export const TAGE = [0, 1, 3, 7, 14, 30, 60];
+export const HOCH = TAGE.length - 1;
+
+/** Fortlaufende Nummer des Kalendertags am Ort des Nutzers. */
+export const tagNr = (d = new Date()) => Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+
+const streuung = (tage, zufall) => (tage < 7 ? tage : Math.round(tage * (0.88 + zufall() * 0.24)));
+
+export function werte(alt, ok, heute, zufall = Math.random) {
+  const e = { s: 0, d: heute, r: 0, f: 0, ...alt, z: heute };
+  if (!ok) {
+    e.f++;
+    if (e.x !== heute) e.s = e.s >= 5 ? 2 : e.s >= 3 ? 1 : 0;
+    e.x = heute; e.d = heute; delete e.g;
+    return e;
+  }
+  e.r++; e.g = heute;
+  if (e.x === heute) { e.s = Math.max(1, e.s); e.d = heute + 1; }          // heute schon falsch: morgen noch einmal
+  else if (alt && alt.d > heute) e.d = Math.max(alt.d, heute + 1);           // freiwillig vorgezogen: Plan bleibt
+  else { e.s = Math.min(HOCH, e.s + 1); e.d = heute + streuung(TAGE[e.s], zufall); }
+  return e;
+}
+
+/** „Kenne ich schon“: erst in zwei bis drei Wochen zur Kontrolle. */
+export const bekannt = (heute, zufall = Math.random) => ({ s: 4, d: heute + 12 + Math.floor(zufall() * 11), r: 0, f: 0, z: heute, g: heute });
+
+/** Je höher, desto wackliger sitzt das Wort. */
+export const schwaeche = (e) => (e ? (e.f + 1) / (e.r + e.f + 2) + (HOCH - e.s) * 0.08 : 0);
+export const schwierig = (e) => !!e && !e.p && e.f > 0 && (e.s <= 2 || e.f / (e.r + e.f) > 0.4);
+export const sitzt = (e) => !!e && !e.p && e.s >= 4;
+
+/** Reihenfolge der neuen Wörter: eigene zuerst, danach reihum aus jedem Thema das nächste. */
+export function neueWoerter(woerter, stand, aus) {
+  const eigene = [], themen = new Map();
+  for (const w of woerter) {
+    if (stand[w.id]) continue;
+    if (w.eigen) { eigene.push(w); continue; }
+    if (aus.includes(w.t)) continue;
+    if (!themen.has(w.t)) themen.set(w.t, []);
+    themen.get(w.t).push(w);
+  }
+  // Wer in einem Thema schon weiter ist, bekommt dort trotzdem nur das nächste Wort.
+  const listen = [...themen.values()], reihum = [];
+  for (let i = 0; listen.some((l) => i < l.length); i++) for (const l of listen) if (l[i]) reihum.push(l[i]);
+  return [...eigene, ...reihum];
+}
+
+const mischen = (l, zufall) => {
+  const a = [...l];
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(zufall() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+};
+
+/** Der Stapel für heute: Fälliges, dazu neue Wörter bis zum Tagesziel und freiwillig Dazugeholtes. */
+export function stapel(woerter, stand, { heute, neuProTag, neuHeute = 0, extra = [], aus = [] }, zufall = Math.random) {
+  const faellig = woerter.filter((w) => {
+    const e = stand[w.id];
+    return e && !e.p && e.g !== heute && (e.d <= heute || extra.includes(w.id));
+  });
+  const neu = neueWoerter(woerter, stand, aus).slice(0, Math.max(0, neuProTag - neuHeute));
+  // Schwaches kommt eher vorne, aber nicht jeden Tag in derselben Reihenfolge.
+  const alt = faellig.map((w) => [schwaeche(stand[w.id]) + zufall() * 0.25, w]).sort((a, b) => b[0] - a[0]).map((x) => x[1]);
+  const aus_ = [], n = mischen(neu, zufall), schritt = n.length ? Math.max(1, Math.floor(alt.length / n.length)) : 0;
+  alt.forEach((w, i) => { aus_.push(w); if (n.length && (i + 1) % schritt === 0) aus_.push(n.shift()); });
+  return [...aus_, ...n];
+}
+
+/** Wörter für eine freiwillige Runde: schon gesehene, heute noch nicht geschaffte, wacklige zuerst. */
+export function extraRunde(woerter, stand, heute, anzahl = 10, zufall = Math.random) {
+  return woerter.filter((w) => { const e = stand[w.id]; return e && !e.p && e.g !== heute; })
+    .map((w) => [schwaeche(stand[w.id]) * (0.6 + zufall() * 0.8), w]).sort((a, b) => b[0] - a[0]).slice(0, anzahl).map((x) => x[1]);
+}
+
+/** Eine falsche Karte kommt nach drei bis sechs anderen wieder. */
+export function zurueck(rest, w, zufall = Math.random) {
+  const a = [...rest];
+  a.splice(Math.min(a.length, 3 + Math.floor(zufall() * 4)), 0, w);
+  return a;
+}
+
+/** Tage in Folge, an denen geübt wurde; heute zählt erst, wenn schon geübt wurde. */
+export function serie(tage, heute) {
+  const da = (t) => { const x = tage[t]; return !!x && (x.r || 0) + (x.f || 0) > 0; };
+  let n = 0;
+  for (let t = da(heute) ? heute : heute - 1; da(t); t--) n++;
+  return n;
+}

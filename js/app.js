@@ -1,0 +1,448 @@
+// Oberfläche: Start, Üben, Wörter, Hinzufügen, Einstellungen.
+import { hatJapanisch, hira, istKana, istKatakana, pruefeSprache, pruefeText, romaji } from './abgleich.js';
+import * as L from './lernen.js';
+import { S, auffrischen, ersetzen, heuteTag, laden, leer, pruefen, sichern } from './speicher.js';
+import { abbrechen, fertigGesprochen, handyStimme, hoeren, hoertZu, klang, mund, ohr, still, tonFreigeben, vorlesen } from './sprache.js';
+import { SY, darumaBild, landschaft } from './bilder.js';
+
+const $ = (s, w = document) => w.querySelector(s);
+const seite = $('#seite'), leiste = $('#leiste'), blatt = $('#blatt');
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const mal = (n, eins, viele) => `${n} ${n === 1 ? eins : viele}`;
+
+let GRUND = [], THEMEN = [], BILDER = {}, ALLE = null, BUCH = null, woerter = [];
+const heute = () => L.tagNr();
+const holen = async (p, art = 'json') => { const r = await fetch(p); if (!r.ok) throw new Error(`${p}: ${r.status}`); return r[art](); };
+const alleBilder = async () => (ALLE ??= await holen('data/bilder-alle.json'));
+const buch = async () => (BUCH ??= new (await import('./lesen.js')).Buch(await holen('data/woerterbuch.tsv', 'text'), GRUND));
+const sammeln = () => { woerter = [...S.eigene, ...GRUND]; };
+
+const svg = (b) => `<svg viewBox="0 0 32 32" aria-hidden="true">${b}</svg>`;
+const bildHtml = (w) => (w.bild ? `<img src="${esc(w.bild)}" alt="">` : BILDER[w.p] ? svg(BILDER[w.p]) : ALLE?.[w.p] ? svg(ALLE[w.p][1]) : '');
+const bildOderLeer = (w) => bildHtml(w) || `<span class="leerbild">${SY.galerie}</span>`;
+
+// ---------- Meldungen und Dialog ----------
+let meldUhr;
+function melde(text, knopf, tun, dauer = 5000) {
+  const d = document.createElement('div'); d.append(Object.assign(document.createElement('span'), { textContent: text }));
+  if (knopf) { const b = Object.assign(document.createElement('button'), { textContent: knopf }); b.onclick = () => { $('#meldung').replaceChildren(); tun(); }; d.append(b); }
+  $('#meldung').replaceChildren(d); clearTimeout(meldUhr);
+  if (dauer) meldUhr = setTimeout(() => $('#meldung').replaceChildren(), dauer);
+}
+function zeigeBlatt(html, an) {
+  blatt.innerHTML = html; blatt.onclick = (e) => { if (e.target === blatt || e.target.closest('[data-zu]')) blatt.close(); };
+  if (!blatt.open) blatt.showModal(); blatt.scrollTop = 0; an?.(blatt);
+}
+const frage = (titel, text, ja, art = '') => new Promise((fertig) => {
+  zeigeBlatt(`<h2>${esc(titel)}</h2><p>${esc(text)}</p><div class="stapel"><button class="kn ${art}" id="ja">${esc(ja)}</button><button class="kn hell" data-zu>Abbrechen</button></div>`, (b) => {
+    let ok = false; $('#ja', b).onclick = () => { ok = true; b.close(); }; b.addEventListener('close', () => fertig(ok), { once: true });
+  });
+});
+const speichern = () => sichern().catch(() => melde('Der Lernstand ließ sich nicht speichern. Ist der Speicher voll?', null, null, 9000));
+
+// ---------- Sprache einrichten ----------
+let ohrDa = false, mundDa = false;
+async function modelleDa() {
+  try {
+    const k = (await (await caches.open('chibi-runtime')).keys()).map((r) => r.url).join();
+    ohrDa = k.includes('chibi-asr'); mundDa = k.includes('chibi-tts') && k.includes('chibi-yomi-int4');
+  } catch { /* ohne Zwischenspeicher wird bei Bedarf geladen */ }
+}
+const kannHoeren = () => !!(navigator.mediaDevices?.getUserMedia && window.AudioWorkletNode && window.WebAssembly);
+const brauchtMund = () => !handyStimme() && !mundDa && mund.zustand !== 'bereit';
+const einrichtenNoetig = () => kannHoeren() && !ohrDa && ohr.zustand !== 'bereit';
+async function einrichten() {
+  const mitMund = brauchtMund();
+  const zeigen = () => {
+    const p = mitMund ? ohr.anteil * 0.75 + mund.anteil * 0.25 : ohr.anteil, k = $('#einricht');
+    if (k) k.innerHTML = `<h2>Spracherkennung wird geladen</h2><div class="balken"><i style="width:${Math.round(p * 100)}%"></i></div><p class="klein">${Math.round(p * 100)} % – du kannst solange schon üben.</p>`;
+    mikroZeigen();
+  };
+  ohr.hoerer.add(zeigen); mund.hoerer.add(zeigen); zeigen();
+  try {
+    await Promise.all([ohr.laden(), mitMund ? mund.laden() : null]); ohrDa = true; if (mitMund) mundDa = true;
+    navigator.storage?.persist?.().catch(() => {});
+    melde('Fertig. Du kannst jetzt sprechen, auch ohne Internet.', null, null, 3000);
+  } catch (e) { console.error(e); melde('Das Laden hat nicht geklappt. Prüfe die Verbindung.', 'Nochmal', einrichten, 0); }
+  finally { ohr.hoerer.delete(zeigen); mund.hoerer.delete(zeigen); if (ansicht === 'start') start(); mikroZeigen(); }
+}
+async function lies(w) {
+  if (brauchtMund() && mund.zustand !== 'laedt') {
+    melde('Die japanische Stimme wird einmalig geladen (10 MB) …', null, null, 0);
+    mund.laden().catch(() => {}).then(() => { if (/wird einmalig geladen/.test($('#meldung').textContent)) $('#meldung').replaceChildren(); });
+  }
+  try { await vorlesen(w, S.wahl); if (mund.zustand === 'bereit') mundDa = true; } catch (e) { console.error(e); melde('Vorlesen klappt gerade nicht. Für die eingebaute Stimme brauchst du einmal Internet.'); }
+}
+
+// ---------- Start ----------
+let ansicht = '', installieren = null;
+const heutigerStapel = () => L.stapel(woerter, S.stand, { heute: heute(), neuProTag: S.wahl.neu, neuHeute: heuteTag().n, extra: heuteTag().e, aus: S.wahl.aus });
+const geschafft = () => Object.values(S.stand).filter((e) => e.g === heute()).length;
+function start() {
+  const st = heutigerStapel(), neu = st.filter((w) => !S.stand[w.id]).length, alt = st.length - neu, ok = geschafft(), tag = heuteTag();
+  const fertig = !st.length && ok > 0, folge = L.serie(S.tage, heute());
+  const e = woerter.map((w) => S.stand[w.id]).filter((x) => x && !x.p);
+  const gut = e.filter(L.sitzt).length, wackel = e.filter((x) => !L.sitzt(x) && x.s <= 1).length, mittel = e.length - gut - wackel, offen = woerter.length - woerter.filter((w) => S.stand[w.id]).length;
+  const teile = [['neu', offen, 'light-dark(#c3cbd0,#4d5f69)'], ['am Anfang', wackel, 'var(--ro)'], ['wird besser', mittel, '#ffb020'], ['sitzt', gut, 'var(--gr)']];
+  const schwer = woerter.filter((w) => L.schwierig(S.stand[w.id])).sort((a, b) => L.schwaeche(S.stand[b.id]) - L.schwaeche(S.stand[a.id])).slice(0, 5);
+  const koennte = L.extraRunde(woerter, S.stand, heute()).length;
+  const nochNeu = L.neueWoerter(woerter, S.stand, S.wahl.aus).length;
+  seite.innerHTML = `<div class="kopf">${landschaft({ links: ok + tag.f > 0 || fertig, rechts: fertig, froh: fertig })}
+    <div class="werte"><span class="wert" title="Tage in Folge">${svg(BILDER.fire)}<span>${folge}</span><span class="sr" style="font-size:15px;font-weight:800">${folge === 1 ? 'Tag' : 'Tage'}</span></span></div></div>
+  <section class="heute"><h1>${st.length ? `Heute noch ${mal(st.length, 'Karte', 'Karten')}` : fertig ? 'Für heute geschafft!' : 'Heute ist nichts fällig'}</h1>
+    <p class="sub">${st.length ? [neu && mal(neu, 'neues Wort', 'neue Wörter'), alt && `${alt} zum Wiederholen`].filter(Boolean).join(' und ') : fertig ? `${mal(ok, 'Wort sitzt', 'Wörter sitzen')} für heute. Der Daruma hat sein zweites Auge.` : 'Du kannst trotzdem weiterüben.'}</p>
+    ${st.length ? `<div class="balken" role="img" aria-label="${ok} von ${ok + st.length} geschafft"><i style="width:${(100 * ok) / (ok + st.length)}%"></i></div><button class="kn" id="los">${ok ? 'Weiter üben' : 'Los geht’s'}</button>`
+      : `<div class="stapel">${koennte ? `<button class="kn" id="schwach">Extra-Runde mit ${mal(koennte, 'Wort', 'Wörtern')}</button>` : ''}${nochNeu && S.wahl.neu ? `<button class="kn ${koennte ? 'hell' : ''}" id="mehr">${mal(Math.min(nochNeu, S.wahl.neu), 'neues Wort', 'neue Wörter')} dazunehmen</button>` : ''}</div>`}
+  </section>
+  ${einrichtenNoetig() ? `<div class="kasten" id="einricht"><h2>Zum Sprechen einrichten</h2><p>Einmalig ${brauchtMund() ? '40' : '30'} MB laden, am besten im WLAN. Danach versteht dich die App ohne Internet, und deine Stimme bleibt auf dem Handy.</p><button class="kn blau" id="einr">Spracherkennung laden</button></div>` : ''}
+  ${installieren ? `<div class="kasten"><h2>Als App installieren</h2><p>Dann liegt der Daruma auf deinem Startbildschirm und öffnet ohne Browserleiste.</p><button class="kn blau" id="inst">Installieren</button></div>` : ''}
+  <section class="block"><h2>Dein Wortschatz</h2><div class="anteile" aria-hidden="true">${teile.map(([, n, c]) => (n ? `<i style="flex:${n};background:${c}"></i>` : '')).join('')}</div>
+    <div class="zahlen">${teile.map(([t, n, c]) => `<div style="--c:${c}"><b>${n}</b><span>${t}</span></div>`).join('')}</div></section>
+  ${schwer.length ? `<section class="block"><h2>Damit tust du dich schwer</h2><div>${schwer.map(zeile).join('')}</div></section>` : ''}`;
+  const an = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
+  an('los', () => gehe('ueben')); an('einr', einrichten);
+  an('schwach', () => { tag.e = [...new Set([...(tag.e ?? []), ...L.extraRunde(woerter, S.stand, heute()).map((w) => w.id)])]; speichern(); gehe('ueben'); });
+  an('mehr', () => { tag.n -= Math.min(nochNeu, S.wahl.neu); speichern(); gehe('ueben'); });
+  an('inst', async () => { installieren.prompt(); await installieren.userChoice; installieren = null; start(); });
+  if (ohr.zustand === 'laedt') { const k = $('#einricht'); if (k) k.innerHTML = '<h2>Spracherkennung wird geladen</h2>'; }
+}
+
+// ---------- Üben ----------
+let U = null;
+function ueben() {
+  const st = heutigerStapel();
+  U = { rest: st, jetzt: null, ok: 0, gesamt: st.length, phase: '' };
+  document.body.classList.add('uebt');
+  if (ohrDa && ohr.zustand === 'fehlt') ohr.laden().then(mikroZeigen, () => {});
+  if (ALLE === null && S.eigene.some((w) => w.p && !BILDER[w.p])) alleBilder().catch(() => {});
+  naechste();
+}
+function naechste() {
+  if (!U.rest.length) return ende();
+  U.jetzt = U.rest.shift(); U.phase = 'frage'; U.neu = !S.stand[U.jetzt.id]; U.gehoert = '';
+  const w = U.jetzt, l = [...w.jp].length;
+  const jp = w.jp !== w.k && istKatakana(w.jp) && S.wahl.ruby ? `<ruby>${esc(w.jp)}<rt>${esc(w.k)}</rt></ruby>` : esc(w.jp);
+  seite.innerHTML = `<div class="ueben"><div class="oben"><button class="rund" id="raus" aria-label="Üben beenden">${SY.zu}</button><div class="balken" role="img" aria-label="${U.ok} von ${U.gesamt} geschafft"><i style="width:${(100 * U.ok) / U.gesamt}%"></i></div><b title="Karten im Stapel">${U.rest.length + 1}</b></div>
+  <div class="buehne"><div class="karte" id="karte">
+    <button class="seite vorn" id="vorn" aria-label="${esc(w.de)}${w.h ? ', ' + esc(w.h) : ''}. Karte umdrehen">${U.neu ? '<span class="marke">Neues Wort</span>' : ''}${bildHtml(w) ? `<span class="bild">${bildHtml(w)}</span>` : ''}<span class="de" lang="de">${esc(w.de)}</span>${w.h ? `<span class="sub">${esc(w.h)}</span>` : ''}</button>
+    <div class="seite hinten" id="hinten" inert>${bildHtml(w) ? `<span class="bild">${bildHtml(w)}</span>` : ''}<span class="sub">${esc(w.de)}</span><span class="jp" lang="ja" style="--g:min(${l <= 3 ? 76 : l <= 5 ? 58 : l <= 7 ? 44 : 34}px, ${(74 / l).toFixed(1)}vw)">${jp}</span>
+      ${w.jp !== w.k && !istKatakana(w.jp) ? `<span class="lesung" lang="ja">${esc(w.k)}</span>` : ''}${S.wahl.umschrift ? `<span class="romaji">${esc(w.r ?? romaji(w.k))}</span>` : ''}
+      <button class="hoer" id="nochmal">${SY.ton} Anhören</button></div></div></div>
+  <div class="unten" id="unten"></div></div>`;
+  $('#raus').onclick = () => gehe('start');
+  $('#vorn').onclick = () => { if (U.phase === 'frage' && !hoertZu()) falsch('umgedreht'); };
+  $('#nochmal').onclick = () => lies(w);
+  griffe();
+  if (S.wahl.autoMikro && ohr.zustand === 'bereit') sprechen();
+}
+function griffe(hinweis = '') {
+  const k = kannHoeren();
+  $('#unten').className = 'unten';
+  $('#unten').innerHTML = `<p class="hinweis" id="hinweis" aria-live="polite">${hinweis || 'Wie heißt das auf Japanisch?'}</p>
+  <div class="griffe"><button class="griff" id="tippen"><i>${SY.tasten}</i>Tippen</button>
+  ${k ? `<button class="griff haupt" id="mikro"><i>${SY.mikro}</i><span>Sprechen</span></button>` : '<span></span>'}
+  <button class="griff" id="drehen"><i>${SY.drehen}</i>Umdrehen</button></div>
+  ${U.neu ? '<button class="leise" id="kenne">Kenne ich schon</button>' : ''}`;
+  $('#tippen').onclick = tippen; $('#drehen').onclick = () => { abbrechen(); falsch('umgedreht'); };
+  if (k) $('#mikro').onclick = () => (hoertZu() ? fertigGesprochen() : sprechen());
+  if (U.neu) $('#kenne').onclick = () => {
+    const w = U.jetzt; abbrechen(); S.stand[w.id] = L.bekannt(heute()); speichern();
+    const schon = new Set([w.id, ...U.rest.map((x) => x.id)]), n = L.neueWoerter(woerter, S.stand, S.wahl.aus).find((x) => !schon.has(x.id));
+    if (n) U.rest.push(n); else U.gesamt--;
+    melde(`„${w.de}“ kommt erst in zwei bis drei Wochen zur Kontrolle.`, 'Rückgängig', () => { delete S.stand[w.id]; speichern(); if (U && n) U.rest = U.rest.filter((x) => x !== n); else if (U) U.gesamt++; if (U) { if (U.phase === 'frage') U.rest.unshift(U.jetzt); U.rest.unshift(w); naechste(); } });
+    if (!U.gesamt) return gehe('start');
+    naechste();
+  };
+  mikroZeigen();
+}
+function mikroZeigen() {
+  const m = $('#mikro'); if (!m) return;
+  const l = ohr.zustand === 'laedt' && !hoertZu();
+  m.classList.toggle('laedt', l); m.style.setProperty('--a', l ? ohr.anteil : 1);
+  if (!hoertZu()) $('span', m).textContent = l && ohr.anteil < 1 ? `Lädt ${Math.round(ohr.anteil * 100)} %` : 'Sprechen';
+}
+async function sprechen() {
+  tonFreigeben();
+  if (ohr.zustand === 'laedt' && !ohrDa) return melde('Die Spracherkennung lädt noch. Du kannst solange tippen oder umdrehen.');
+  if (!ohrDa && ohr.zustand !== 'bereit') {
+    if (await frage('Spracherkennung laden?', `Einmalig ${brauchtMund() ? '40' : '30'} MB, am besten im WLAN. Danach geht es ohne Internet, und deine Stimme bleibt auf dem Handy.`, 'Jetzt laden', 'blau')) einrichten();
+    return;
+  }
+  const w = U.jetzt, m = $('#mikro'), h = $('#hinweis');
+  m.classList.add('hoert'); $('span', m).textContent = 'Moment …'; h.textContent = '';
+  const zurueck = (t) => { if (U?.jetzt === w && U.phase === 'frage' && $('#unten')) griffe(t); };
+  try {
+    const g = await hoeren({
+      bereit: () => { if (m.isConnected) { $('span', m).textContent = 'Fertig'; h.innerHTML = '<b>Sprich jetzt</b>'; } },
+      pegel: (p) => m.style.setProperty('--p', p.toFixed(2)),
+      teil: (t) => { if (h.isConnected) { h.textContent = t; h.lang = 'ja'; } },
+    });
+    if (U?.jetzt !== w || U.phase !== 'frage') return;
+    if (!g) return zurueck();
+    if (g.fehler) { console.error(g.fehler); return zurueck('Die Erkennung hat gestockt. Versuch es noch einmal.'); }
+    const r = pruefeSprache(g, w, woerter);
+    if (r.leer) return zurueck('Ich habe nichts gehört. Tippe aufs Mikrofon und versuch es noch einmal.');
+    U.gehoert = r.genau ? '' : g.texte[0] || g.kana;
+    r.ok ? richtig('gesprochen') : falsch('gesprochen');
+  } catch (e) {
+    console.error(e);
+    zurueck(e.name === 'NotAllowedError' ? 'Das Mikrofon ist gesperrt. Erlaube es in Chrome über das Symbol neben der Adresse.'
+      : e.name === 'NotFoundError' ? 'Ich finde kein Mikrofon.' : 'Das Mikrofon ließ sich nicht starten.');
+  }
+}
+function tippen() {
+  abbrechen(); tonFreigeben();
+  $('#unten').innerHTML = `<form class="stapel" id="tf"><label class="feld" for="tipp">Auf Japanisch, in Kana, Kanji oder lateinischer Schrift</label><div class="tippfeld"><input type="text" id="tipp" lang="ja" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="done"><button class="kn">Prüfen</button></div></form><button class="leise" id="weg">Doch sprechen</button>`;
+  $('#tipp').focus(); $('#weg').onclick = () => griffe();
+  $('#tf').onsubmit = (e) => { e.preventDefault(); const t = $('#tipp').value.trim(); if (!t) return; $('#tipp').blur(); U.gehoert = t; pruefeText(t, U.jetzt).ok ? (U.gehoert = '', richtig('getippt')) : falsch('getippt'); };
+}
+/** Trägt das Ergebnis ein und merkt sich den alten Stand, damit man es zurücknehmen kann. */
+function eintragen(ok) {
+  const id = U.jetzt.id, t = heuteTag();
+  U.vor ??= { e: S.stand[id] && { ...S.stand[id] }, t: { ...t } };
+  if (U.vor.e) S.stand[id] = { ...U.vor.e }; else delete S.stand[id];
+  Object.assign(t, U.vor.t);
+  if (ok !== null) { if (!S.stand[id]) t.n++; t[ok ? 'r' : 'f']++; S.stand[id] = L.werte(S.stand[id], ok, heute()); }
+  speichern();
+}
+function drehen(gut) {
+  const k = $('#karte'); k.classList.remove('gut', 'schlecht'); void k.offsetWidth; k.classList.add('um', gut ? 'gut' : 'schlecht');
+  $('#vorn').inert = true; $('#hinten').inert = false; navigator.vibrate?.(gut ? 30 : [40, 60, 40]);
+}
+function richtig(wie) {
+  U.phase = 'richtig'; U.wie = wie; eintragen(true); drehen(true); if (S.wahl.toene) klang(true); if (S.wahl.vorlesen) setTimeout(() => U?.phase === 'richtig' && lies(U.jetzt), 350);
+  const e = S.stand[U.jetzt.id], in_ = e.d - heute();
+  urteil(true, ['Richtig!', 'Stimmt!', 'Sehr gut!', 'Genau!'][Math.floor(Math.random() * 4)], `Kommt ${in_ === 1 ? 'morgen' : `in ${in_} Tagen`} wieder.${U.gehoert ? ` Verstanden: „${U.gehoert}“` : ''}`, 'Doch nicht gewusst', () => falsch('doch'));
+}
+function falsch(wie) {
+  U.phase = 'falsch'; U.wie = wie; tonFreigeben(); eintragen(false); drehen(false); if (S.wahl.toene) klang(false);
+  const w = U.jetzt; setTimeout(() => U?.jetzt === w && U.phase === 'falsch' && lies(w), S.wahl.toene ? 480 : 150);
+  const t = wie === 'umgedreht' ? 'Die Karte kommt gleich noch einmal.' : wie === 'doch' ? 'Die Karte kommt gleich noch einmal.' : `${wie === 'getippt' ? 'Getippt' : 'Verstanden'}: „${U.gehoert}“. Die Karte kommt gleich noch einmal.`;
+  urteil(false, wie === 'umgedreht' || wie === 'doch' ? 'Merk es dir' : 'Leider falsch', t, wie === 'umgedreht' ? 'Versehen, zurückdrehen' : 'Ich lag richtig',
+    () => { still(); if (wie !== 'umgedreht') { U.gehoert = ''; return richtig('selbst'); } eintragen(null); U.vor = null; U.phase = 'frage'; $('#karte').className = 'karte'; $('#vorn').inert = false; $('#hinten').inert = true; griffe(); });
+}
+function urteil(gut, titel, text, neben, tun) {
+  const u = $('#unten'); u.className = `unten ${gut ? 'gut' : 'schlecht'}`;
+  u.innerHTML = `<div class="urteil" role="status">${gut ? SY.haken : SY.zu}<div><h2>${esc(titel)}</h2><p>${esc(text)}</p></div></div><button class="kn ${gut ? '' : 'rot'}" id="weiter">Weiter</button><button class="leise" id="neben">${esc(neben)}</button>`;
+  $('#weiter').onclick = weiter; $('#neben').onclick = tun; $('#weiter').focus({ preventScroll: true });
+}
+function weiter() {
+  if (U.phase !== 'richtig' && U.phase !== 'falsch') return;
+  still(); if (U.phase === 'richtig') U.ok++; else U.rest = L.zurueck(U.rest, U.jetzt);
+  U.vor = null; naechste();
+}
+function ende() {
+  const t = heuteTag(), n = geschafft(); U = null;
+  if (S.wahl.toene) klang(true);
+  seite.innerHTML = `<div class="ende">${darumaBild({ links: true, rechts: true, froh: true })}<h1>Der Stapel ist leer!</h1><p class="sub">${mal(n, 'Wort', 'Wörter')} für heute geschafft, ${t.f ? `${t.f}-mal hat es gehakt` : 'ganz ohne Fehler'}. Beide Augen des Daruma sind ausgemalt.</p><div class="stapel"><button class="kn" id="zurueck">Weiter</button></div></div>`;
+  $('#zurueck').onclick = () => gehe('start');
+}
+addEventListener('keydown', (e) => {
+  if (ansicht !== 'ueben' || !U || e.repeat || blatt.open || /INPUT|TEXTAREA/.test(e.target.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (U.phase === 'frage' && e.key.toLowerCase() === 'm') { e.preventDefault(); $('#mikro')?.click(); }
+  else if (U.phase === 'frage' && e.key === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); $('#drehen')?.click(); }
+  else if (U.phase !== 'frage' && e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); weiter(); }
+});
+
+// ---------- Wörter ----------
+let filter = 'alle', suche = '';
+const stufeFarbe = (e) => (e.s >= 4 ? 'var(--gr)' : e.s >= 2 ? '#ffb020' : 'var(--ro)');
+const stufe = (e) => (!e ? '' : e.p ? '<span>pausiert</span>' : `<div class="stufe" style="--c:${stufeFarbe(e)}" role="img" aria-label="Stufe ${e.s} von 6">${[1, 2, 3, 4, 5, 6].map((i) => `<i class="${i <= Math.max(1, e.s) ? 'an' : ''}"></i>`).join('')}</div>`);
+const zeile = (w) => `<div class="zeile"><span class="b">${bildOderLeer(w)}</span><button class="t" data-wort="${esc(w.id)}"><b lang="ja">${esc(w.jp)}</b><span>${w.jp !== w.k && !istKatakana(w.jp) ? `<span lang="ja">${esc(w.k)}</span> · ` : ''}${esc(w.de)}</span>${stufe(S.stand[w.id])}</button><button class="rund" data-ton="${esc(w.id)}" aria-label="${esc(w.jp)} anhören">${SY.ton}</button></div>`;
+seite.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-ton]'), w = e.target.closest('[data-wort]');
+  if (t) { tonFreigeben(); lies(woerter.find((x) => x.id === t.dataset.ton)); }
+  if (w) einzeln(woerter.find((x) => x.id === w.dataset.wort));
+});
+function liste() {
+  const chips = [['alle', 'Alle'], ['schwer', 'Schwierig'], ['sitzt', 'Sitzt'], ...(S.eigene.length ? [['eigene', 'Eigene']] : []), ...THEMEN];
+  if (!chips.some((c) => c[0] === filter)) filter = 'alle';
+  seite.innerHTML = `<header class="titel"><h1>Wörter</h1></header><input type="search" id="suche" placeholder="Deutsch oder Japanisch" aria-label="Wörter suchen" value="${esc(suche)}" autocomplete="off">
+  <div class="chips" role="group" aria-label="Auswahl">${chips.map(([i, n, p]) => `<button class="chip" data-f="${i}" aria-pressed="${i === filter}">${p ? svg(BILDER[p]) : ''}${esc(n)}</button>`).join('')}</div><div id="treffer"></div>`;
+  const zeigen = () => {
+    const q = suche.trim().toLowerCase(), h = hira(q), thema = THEMEN.find((t) => t[0] === filter);
+    const l = woerter.filter((w) => { const e = S.stand[w.id];
+      if (q) return w.de.toLowerCase().includes(q) || w.jp.includes(q) || w.k.includes(h) || (q.length > 1 && romaji(w.k).startsWith(q));
+      return filter === 'alle' || (filter === 'schwer' ? L.schwierig(e) : filter === 'sitzt' ? L.sitzt(e) : w.t === filter); });
+    if (filter === 'schwer' && !q) l.sort((a, b) => L.schwaeche(S.stand[b.id]) - L.schwaeche(S.stand[a.id]));
+    const an = thema && !S.wahl.aus.includes(filter);
+    $('#treffer').innerHTML = (thema && !q ? `<button class="schalter" role="switch" id="thema" aria-checked="${an}"><span>Neue Wörter aus diesem Thema lernen</span><i></i></button>` : '')
+      + (l.slice(0, 120).map(zeile).join('') || `<p class="sub" style="padding:28px 0">${q ? 'Kein Wort gefunden. Unter „Hinzufügen“ kannst du es selbst anlegen.' : filter === 'schwer' ? 'Zurzeit macht dir kein Wort Probleme.' : 'Hier ist noch nichts. Übe ein paar Tage, dann füllt sich die Liste.'}</p>`)
+      + (l.length > 120 ? `<p class="sub" style="padding:18px 0">${l.length - 120} weitere: Wähle ein Thema oder suche.</p>` : '');
+    const t = $('#thema'); if (t) t.onclick = () => { S.wahl.aus = an ? [...S.wahl.aus, filter] : S.wahl.aus.filter((x) => x !== filter); speichern(); zeigen(); };
+  };
+  $('#suche').oninput = (e) => { suche = e.target.value; zeigen(); };
+  $('.chips').onclick = (e) => { const c = e.target.closest('[data-f]'); if (!c) return; filter = c.dataset.f; suche = ''; $('#suche').value = ''; for (const x of document.querySelectorAll('.chip')) x.setAttribute('aria-pressed', x === c); zeigen(); };
+  zeigen(); $(`.chip[data-f="${filter}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest' });
+}
+const neuZeichnen = () => ({ start, woerter: liste }[ansicht]?.());
+function einzeln(w) {
+  const e = S.stand[w.id], tage = e && e.d - heute();
+  zeigeBlatt(`<div class="gross">${bildHtml(w) ? `<span class="bild">${bildHtml(w)}</span>` : ''}<span class="jp" lang="ja">${esc(w.jp)}</span>${w.jp !== w.k ? `<span class="lesung" lang="ja">${esc(w.k)}</span>` : ''}<span class="romaji">${esc(w.r ?? romaji(w.k))}</span><h2>${esc(w.de)}</h2>${w.h ? `<p class="sub">${esc(w.h)}</p>` : ''}
+    <p class="sub">${!e ? 'Noch nicht geübt' : e.p ? 'Pausiert: kommt nicht mehr dran' : `${e.r}-mal richtig, ${e.f}-mal falsch. ${tage <= 0 ? 'Heute dran' : tage === 1 ? 'Morgen wieder dran' : `In ${tage} Tagen wieder dran`}`}</p></div>
+  <div class="stapel"><button class="kn blau" id="ton">${SY.ton} Anhören</button><div class="zwei"><button class="kn hell" id="pause">${e?.p ? 'Wieder üben' : 'Pausieren'}</button>${w.eigen ? '<button class="kn hell" id="aendern">Ändern</button>' : e ? '<button class="kn hell" id="neu">Neu lernen</button>' : '<button class="kn hell" data-zu>Schließen</button>'}</div>${w.eigen ? '<button class="leise" id="loeschen">Wort löschen</button>' : ''}</div>`, (b) => {
+    const an = (id, f) => { const k = $('#' + id, b); if (k) k.onclick = f; };
+    an('ton', () => { tonFreigeben(); lies(w); });
+    an('pause', () => { const x = S.stand[w.id] ??= { s: 0, d: heute(), r: 0, f: 0, z: 0 }; if (x.p) { delete x.p; if (!x.r && !x.f) delete S.stand[w.id]; } else x.p = 1; speichern(); b.close(); neuZeichnen(); });
+    an('neu', () => { const alt = S.stand[w.id]; delete S.stand[w.id]; speichern(); b.close(); neuZeichnen(); melde(`„${w.de}“ beginnt von vorn.`, 'Rückgängig', () => { S.stand[w.id] = alt; speichern(); neuZeichnen(); }); });
+    an('aendern', () => bearbeiten(w));
+    an('loeschen', () => { const i = S.eigene.indexOf(w), alt = S.stand[w.id]; S.eigene.splice(i, 1); delete S.stand[w.id]; sammeln(); speichern(); b.close(); neuZeichnen(); melde(`„${w.de}“ gelöscht.`, 'Rückgängig', () => { S.eigene.splice(i, 0, w); if (alt) S.stand[w.id] = alt; sammeln(); speichern(); neuZeichnen(); }); });
+  });
+}
+
+// ---------- Hinzufügen ----------
+const eigenId = (jp, k) => `eigen:${jp}/${k}`;
+const gibtEs = (jp, k) => woerter.find((w) => w.jp === jp && w.k === k);
+function hinzu() {
+  seite.innerHTML = `<header class="titel"><h1>Vokabeln hinzufügen</h1><p class="sub">Eigene Wörter kommen als Nächstes dran, vor den Wörtern aus den Themen.</p></header>
+  <section class="stapel" style="padding-bottom:26px"><h2>Aus einem Foto</h2><p class="klein sub">Fotografiere eine Vokabelliste oder nimm einen Screenshot. Am besten klappt es gerade, scharf und bei gutem Licht. Das Bild bleibt auf dem Handy.</p>
+  <div class="zwei"><button class="kn" id="kam">${SY.kamera} Foto</button><button class="kn hell" id="gal">${SY.galerie} Galerie</button></div><input type="file" id="f1" accept="image/*" capture="environment" hidden><input type="file" id="f2" accept="image/*" hidden></section>
+  <section class="block"><h2>Von Hand</h2><div id="hand"></div></section>`;
+  for (const [k, f] of [['kam', 'f1'], ['gal', 'f2']]) { $('#' + k).onclick = () => $('#' + f).click(); $('#' + f).onchange = (e) => e.target.files[0] && ausschnitt(e.target.files[0]); }
+  formular($('#hand'), {}, (w) => { neuesWort(w); melde(`„${w.de}“ ist im Stapel.`); hinzu(); }, 'Wort hinzufügen');
+}
+function neuesWort({ de, jp, k, p, bild }) {
+  const id = eigenId(jp, k); if (S.eigene.some((w) => w.id === id)) return;
+  S.eigene.push({ id, t: 'eigene', eigen: 1, de, jp, k, ...(p ? { p } : {}), ...(bild ? { bild } : {}) }); sammeln(); speichern();
+}
+function formular(ort, w, fertig, knopf) {
+  let wahl = { p: w.p, bild: w.bild }, selbst = !!(w.p || w.bild);
+  ort.innerHTML = `<form class="stapel" novalidate><label class="feld">Deutsch<input type="text" id="wde" value="${esc(w.de)}" maxlength="80" autocomplete="off"></label><div class="chips" id="vor" style="margin-block:0" hidden></div>
+  <label class="feld">Japanisch<input type="text" id="wjp" lang="ja" value="${esc(w.jp)}" maxlength="40" autocomplete="off" autocapitalize="none"></label><label class="feld">Lesung in Hiragana<input type="text" id="wk" lang="ja" value="${esc(w.k)}" maxlength="40" autocomplete="off" autocapitalize="none"></label>
+  <button type="button" class="wahlbild" id="wb"></button><p id="wfehler" style="color:var(--rot)" role="alert" hidden></p><button class="kn">${esc(knopf)}</button></form>`;
+  const f = (i) => $('#' + i, ort), zeig = () => { f('wb').innerHTML = `<span class="b">${bildOderLeer(wahl)}</span><span>${wahl.p || wahl.bild ? 'Bild ändern' : 'Bild auswählen'}</span>`; };
+  const bildVon = async (de) => { if (selbst || !de) return; const { bildZu } = await import('./lesen.js'); wahl = { p: (await buch()).de.get(de.toLowerCase())?.[0]?.p ?? bildZu(de, await alleBilder()) ?? undefined }; zeig(); };
+  zeig(); if (w.p && !BILDER[w.p]) alleBilder().then(zeig);
+  f('wde').onchange = async () => { const de = f('wde').value.trim(); if (!de) return; const b = await buch(); const k = (b.de.get(de.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ?? []).slice(0, 6);
+    f('vor').hidden = !k.length || !!f('wjp').value; f('vor').replaceChildren(...k.map((x) => { const c = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: x.jp === x.k ? x.jp : `${x.jp} ${x.k}`, lang: 'ja' }); c.onclick = () => { f('wjp').value = x.jp; f('wk').value = x.k; f('vor').hidden = true; }; return c; })); bildVon(de); };
+  f('wjp').onchange = async () => { const jp = f('wjp').value.trim(); if (!jp || f('wk').value) return; if (istKana(jp)) { f('wk').value = hira(jp); return; } const e = (await buch()).finde(jp); if (e) { f('wk').value = e.k; if (!f('wde').value) { f('wde').value = e.de; bildVon(e.de); } } };
+  f('wb').onclick = () => bildWaehlen(f('wde').value, (x) => { selbst = true; wahl = x; zeig(); });
+  $('form', ort).onsubmit = (e) => {
+    e.preventDefault(); const de = f('wde').value.trim(), jp = f('wjp').value.trim(); let k = hira(f('wk').value.trim()); if (!k && istKana(jp)) k = hira(jp);
+    const da = gibtEs(jp, k), fehler = !de ? 'Das deutsche Wort fehlt.' : !hatJapanisch(jp) ? 'Das japanische Wort fehlt, geschrieben in Kana oder Kanji.' : !k || !istKana(k) ? 'Die Lesung in Hiragana fehlt. Die App braucht sie, um deine Aussprache zu prüfen.' : da && da !== w ? `„${jp}“ gibt es schon („${da.de}“).` : '';
+    f('wfehler').hidden = !fehler; f('wfehler').textContent = fehler; if (!fehler) fertig({ de, jp, k, ...wahl });
+  };
+}
+function bearbeiten(w) {
+  zeigeBlatt('<h2>Wort ändern</h2><div id="aend"></div><button class="leise" data-zu>Abbrechen</button>', (b) => formular($('#aend', b), w, (x) => {
+    const alt = w.id, st = S.stand[alt]; delete S.stand[alt]; delete w.p; delete w.bild; for (const c of ['_f', '_l', '_k']) delete w[c];
+    Object.assign(w, { de: x.de, jp: x.jp, k: x.k, id: eigenId(x.jp, x.k) }, x.p && { p: x.p }, x.bild && { bild: x.bild }); if (st) S.stand[w.id] = st; speichern(); b.close(); neuZeichnen();
+  }, 'Speichern'));
+}
+async function bildWaehlen(q, fertig) {
+  const alt = blatt.open ? [...blatt.childNodes] : null, klick = blatt.onclick;
+  const alle = await alleBilder(), { bilderSuche } = await import('./lesen.js');
+  const zurueck = () => { if (alt) { blatt.replaceChildren(...alt); blatt.onclick = klick; } else blatt.close(); };
+  blatt.replaceChildren();
+  zeigeBlatt(`<h2>Bild auswählen</h2><input type="search" id="bq" aria-label="Bilder suchen" placeholder="Zum Beispiel Tasse" value="${esc(q)}"><div class="gitter" id="bg"></div><div class="zwei"><button class="kn hell" id="bf">${SY.galerie} Eigenes</button><button class="kn hell" id="bo">Ohne Bild</button></div><button class="leise" id="bz">Zurück</button><input type="file" id="bd" accept="image/*" hidden>`, (b) => {
+    const zeig = () => { let n = bilderSuche($('#bq', b).value, alle); const nix = !n.length; if (nix) n = bilderSuche('', alle); $('#bg', b).innerHTML = (nix ? '<p class="sub klein" style="grid-column:1/-1">Dazu gibt es kein Bild. Such nach einem ähnlichen Wort oder nimm ein eigenes.</p>' : '') + n.map((x) => `<button type="button" data-p="${esc(x)}" aria-label="${esc(alle[x][0].split(' ').slice(0, 3).join(' '))}">${svg(alle[x][1])}</button>`).join(''); };
+    zeig(); $('#bq', b).oninput = zeig; $('#bg', b).onclick = (e) => { const k = e.target.closest('[data-p]'); if (k) { zurueck(); fertig({ p: k.dataset.p }); } };
+    $('#bo', b).onclick = () => { zurueck(); fertig({}); }; $('#bz', b).onclick = zurueck; $('#bf', b).onclick = () => $('#bd', b).click();
+    $('#bd', b).onchange = async (e) => { try { const i = await createImageBitmap(e.target.files[0]), s = Math.min(i.width, i.height), c = document.createElement('canvas'); c.width = c.height = 360; c.getContext('2d').drawImage(i, (i.width - s) / 2, (i.height - s) / 2, s, s, 0, 0, 360, 360); zurueck(); fertig({ bild: c.toDataURL('image/jpeg', 0.8) }); } catch { melde('Dieses Bild lässt sich nicht öffnen.'); } };
+  });
+}
+async function ausschnitt(datei) {
+  let bild; try { bild = await createImageBitmap(datei); } catch { return melde('Dieses Bild lässt sich nicht öffnen.'); }
+  const a = { x: 0.03, y: 0.03, b: 0.94, h: 0.94 };
+  seite.innerHTML = `<header class="titel"><h1>Ausschnitt wählen</h1><p class="sub">Zieh die Ecken so, dass nur die Vokabeln im Rahmen sind.</p></header><div class="schnitt"><canvas></canvas><div class="rahmen">${['0 0', '1 0', '0 1', '1 1'].map((e) => `<i data-e="${e}" style="left:${e[0] * 100}%;top:${e[2] * 100}%"></i>`).join('')}</div></div><div class="stapel" style="padding:18px 0"><button class="kn" id="lesen">Vokabeln erkennen</button><button class="leise" id="ab">Abbrechen</button></div><div id="stand"></div>`;
+  const c = $('.schnitt canvas'), r = $('.rahmen'), f = Math.min(1, 1200 / bild.width); c.width = bild.width * f; c.height = bild.height * f; c.getContext('2d').drawImage(bild, 0, 0, c.width, c.height);
+  const zeig = () => Object.assign(r.style, { left: a.x * 100 + '%', top: a.y * 100 + '%', width: a.b * 100 + '%', height: a.h * 100 + '%' }); zeig();
+  r.onpointerdown = (e) => {
+    r.setPointerCapture(e.pointerId); const b = c.getBoundingClientRect(), x0 = e.clientX, y0 = e.clientY, v = { ...a }, ecke = e.target.dataset.e?.split(' ').map(Number);
+    const g = (x, u, o) => Math.max(u, Math.min(o, x));
+    r.onpointermove = (m) => { const dx = (m.clientX - x0) / b.width, dy = (m.clientY - y0) / b.height;
+      if (!ecke) { a.x = g(v.x + dx, 0, 1 - v.b); a.y = g(v.y + dy, 0, 1 - v.h); }
+      else { if (ecke[0]) a.b = g(v.b + dx, 0.1, 1 - v.x); else { a.x = g(v.x + dx, 0, v.x + v.b - 0.1); a.b = v.x + v.b - a.x; } if (ecke[1]) a.h = g(v.h + dy, 0.04, 1 - v.y); else { a.y = g(v.y + dy, 0, v.y + v.h - 0.04); a.h = v.y + v.h - a.y; } } zeig(); };
+    r.onpointerup = r.onpointercancel = () => { r.onpointermove = null; };
+  };
+  $('#ab').onclick = hinzu;
+  $('#lesen').onclick = async () => {
+    const k = $('#lesen'); k.disabled = true; k.textContent = 'Wird gelesen …'; const st = $('#stand'); st.innerHTML = '<div class="balken"><i style="width:4%"></i></div><p class="sub klein" style="margin-top:8px">Beim ersten Mal lädt die App dafür rund 10 MB.</p>';
+    try {
+      const m = await import('./lesen.js'), [b, alle] = await Promise.all([buch(), alleBilder()]);
+      const t = await m.textAus(m.vorbereiten(bild, a), (p) => { const i = $('#stand i'); if (i) i.style.width = 4 + p * 96 + '%'; });
+      if (ansicht !== 'neu' || !k.isConnected) return;
+      gefunden(m.vorschlaege(t, b).map((v) => { const da = gibtEs(v.jp, v.k); return da ? { ...v, de: da.de, p: da.p, bild: da.bild, da: true } : { ...v, p: v.p ?? m.bildZu(v.de, alle) ?? undefined, da: false }; }));
+    } catch (e) { console.error(e); st.innerHTML = ''; k.disabled = false; k.textContent = 'Vokabeln erkennen'; melde('Das Bild ließ sich nicht lesen. Beim ersten Mal brauchst du dafür Internet.', null, null, 8000); }
+  };
+}
+function gefunden(l) {
+  const zaehl = () => l.filter((v) => v.an && !v.da && v.k && v.de).length;
+  const zeig = () => {
+    seite.innerHTML = `<header class="titel"><h1>${l.length ? 'Bitte kurz prüfen' : 'Keine Vokabeln gefunden'}</h1><p class="sub">${l.length ? 'Tippe auf ein Wort, um es zu ändern. Gelb hinterlegte Wörter hat die App vielleicht falsch gelesen.' : 'Probier es mit einem schärferen Foto oder einem kleineren Ausschnitt.'}</p></header>
+    ${l.map((v, i) => `<div class="fund ${!v.da && (!v.sicher || !v.k || !v.de) ? 'pruefe' : ''}"><input type="checkbox" data-i="${i}" aria-label="${esc(v.jp)} übernehmen" ${v.an && !v.da && v.k && v.de ? 'checked' : ''} ${v.da || !v.k || !v.de ? 'disabled' : ''}><span class="b">${bildOderLeer(v)}</span><div><b lang="ja">${esc(v.jp)}</b><span>${v.k && v.k !== v.jp ? `<span lang="ja" style="display:inline">${esc(v.k)}</span> · ` : ''}${esc(v.de || 'ohne Übersetzung')}</span>${v.da ? '<em>schon dabei</em>' : !v.k ? '<em>Lesung fehlt</em>' : !v.de ? '<em>Übersetzung fehlt</em>' : ''}</div>${v.da ? '<span></span>' : `<button class="rund" data-a="${i}" aria-label="${esc(v.jp)} ändern">${SY.stift}</button>`}</div>`).join('')}
+    <div class="stapel" style="padding:20px 0">${l.length ? '<button class="kn" id="dazu"></button>' : ''}<button class="kn hell" id="anders">Anderes Bild</button></div>`;
+    const k = $('#dazu'), z = () => { if (k) { const n = zaehl(); k.disabled = !n; k.textContent = n ? `${mal(n, 'Wort', 'Wörter')} hinzufügen` : 'Nichts ausgewählt'; } }; z();
+    for (const c of document.querySelectorAll('[data-i]')) c.onchange = () => { l[c.dataset.i].an = c.checked; z(); };
+    for (const c of document.querySelectorAll('[data-a]')) c.onclick = () => { const v = l[c.dataset.a]; zeigeBlatt('<h2>Wort ändern</h2><div id="aend"></div><button class="leise" data-zu>Abbrechen</button>', (b) => formular($('#aend', b), v, (x) => { delete v.p; delete v.bild; Object.assign(v, x, { sicher: true, an: true, da: false }); b.close(); const y = scrollY; zeig(); scrollTo(0, y); }, 'Übernehmen')); };
+    $('#anders').onclick = hinzu;
+    if (k) k.onclick = () => { const n = zaehl(); for (const v of l) if (v.an && !v.da && v.k && v.de) neuesWort(v); melde(`${mal(n, 'Wort', 'Wörter')} hinzugefügt. Sie kommen als Nächstes dran.`); gehe('start'); };
+  };
+  zeig(); scrollTo(0, 0);
+}
+
+// ---------- Einstellungen ----------
+function einstellungen() {
+  const w = S.wahl, sch = (k, t, s = '') => `<button class="schalter" role="switch" data-s="${k}" aria-checked="${w[k]}"><span>${t}${s ? `<small>${s}</small>` : ''}</span><i></i></button>`;
+  const hs = handyStimme();
+  seite.innerHTML = `<header class="titel"><h1>Einstellungen</h1></header>
+  <div class="schalter" style="cursor:default"><span>Neue Wörter pro Tag</span><span class="zaehler"><button id="wen" aria-label="Weniger">−</button><b id="nz" aria-live="polite">${w.neu}</b><button id="mehr" aria-label="Mehr">+</button></span></div>
+  ${sch('ruby', 'Hiragana über Katakana')}${sch('umschrift', 'Lateinische Umschrift zeigen')}${sch('vorlesen', 'Auch richtige Wörter vorlesen')}${sch('autoMikro', 'Mikrofon von selbst starten', 'Bei jeder neuen Karte, zum freihändigen Üben')}${sch('toene', 'Töne bei richtig und falsch')}
+  <section class="block" style="margin-top:10px"><h2>Japanische Stimme</h2><select id="stimme" aria-label="Japanische Stimme"><option value="auto">Automatisch</option>${hs ? '<option value="handy">Stimme des Handys</option>' : ''}<option value="mio">Eingebaut: Mio</option><option value="yamato">Eingebaut: Yamato</option></select>
+  <p class="klein sub">${hs ? 'Automatisch nutzt die Stimme deines Handys. Klingt sie nicht gut, probier eine eingebaute (einmalig 10 MB).' : 'Dein Handy bietet diesem Browser keine japanische Stimme ohne Internet an. Deshalb spricht die eingebaute (einmalig 10 MB).'}</p>${sch('langsam', 'Langsam vorlesen')}<button class="kn hell" id="probe">${SY.ton} Probe hören</button></section>
+  <section class="block"><h2>Sicherung</h2><p class="klein sub">Dein Lernstand liegt nur in diesem Browser. Wenn du die Browserdaten löschst oder das Handy wechselst, brauchst du eine Sicherungsdatei.</p><div class="zwei"><button class="kn hell" id="sich">Sichern</button><button class="kn hell" id="wieder">Einspielen</button></div><input type="file" id="sf" accept="application/json,.json" hidden></section>
+  <section class="block"><h2>Datenschutz</h2><p class="klein">Stimme, Fotos, eigene Wörter und Lernstand verlassen dein Handy nicht. Die App lädt nur ihre eigenen Dateien; Verbindungen zu anderen Servern sind gesperrt. Es gibt kein Konto, keine Cookies und keine Statistik.</p>
+  <details><summary>Quellen und Lizenzen</summary><ul><li>Bilder: Fluent Emoji von Microsoft (MIT), Suchwörter von emojibase und Unicode CLDR</li><li>Wörterbuch: JMdict der <a href="https://www.edrdg.org/">Electronic Dictionary Research and Development Group</a> (CC BY-SA 4.0), aufbereitet von jmdict-simplified</li><li>Spracherkennung und Stimme: chibi-runtime, chibi-asr, chibi-tts, chibi-yomi von Simulacra (Apache 2.0)</li><li>Texterkennung: Tesseract und tesseract.js (Apache 2.0)</li><li>Schriften: Nunito und M PLUS Rounded 1c (SIL OFL 1.1)</li></ul></details></section>
+  <button class="leise" id="weg" style="color:var(--rot)">Lernstand löschen</button>`;
+  $('#stimme').value = !hs && w.stimme === 'handy' ? 'auto' : w.stimme;
+  for (const b of document.querySelectorAll('[data-s]')) b.onclick = () => { const k = b.dataset.s; w[k] = !w[k]; b.setAttribute('aria-checked', w[k]); speichern(); };
+  const neu = (d) => () => { w.neu = Math.max(0, Math.min(30, w.neu + d)); $('#nz').textContent = w.neu; speichern(); }; $('#wen').onclick = neu(-1); $('#mehr').onclick = neu(1);
+  $('#stimme').onchange = (e) => { w.stimme = e.target.value; speichern(); };
+  $('#probe').onclick = () => { tonFreigeben(); lies(GRUND.find((x) => x.jp === '新幹線')); };
+  $('#sich').onclick = () => {
+    const a = document.createElement('a'), d = new Date(), n = [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((x) => String(x).padStart(2, '0')).join('-');
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(S)], { type: 'application/json' })); a.download = `daruma-sicherung-${n}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 20000); melde('Die Sicherung liegt in deinen Downloads.');
+  };
+  $('#wieder').onclick = () => $('#sf').click();
+  $('#sf').onchange = async (e) => { const d = e.target.files[0]; e.target.value = ''; if (!d) return; try { const x = pruefen(JSON.parse(await d.text())); if (await frage('Sicherung einspielen?', `Sie enthält ${mal(Object.keys(x.stand).length, 'geübtes Wort', 'geübte Wörter')} und ${mal(x.eigene.length, 'eigenes Wort', 'eigene Wörter')}. Dein jetziger Lernstand wird ersetzt.`, 'Einspielen')) { await ersetzen(x); sammeln(); einstellungen(); melde('Sicherung eingespielt.'); } } catch (f) { melde(f instanceof SyntaxError ? 'Das ist keine Sicherung dieser App.' : f.message); } };
+  $('#weg').onclick = async () => { if (await frage('Lernstand wirklich löschen?', 'Fortschritt, Tage in Folge und eigene Wörter gehen verloren. Die Einstellungen bleiben.', 'Alles löschen', 'rot')) { await ersetzen({ ...leer(), wahl: S.wahl }); sammeln(); gehe('start'); melde('Du fängst wieder bei null an.'); } };
+}
+
+// ---------- Rahmen ----------
+const ANSICHTEN = { start, ueben, woerter: liste, neu: hinzu, optionen: einstellungen };
+const MENUE = [['start', 'Üben', SY.karten], ['woerter', 'Wörter', SY.liste], ['neu', 'Hinzufügen', SY.plus], ['optionen', 'Optionen', SY.regler]];
+const gehe = (a) => { if (location.hash === '#' + a) zeigen(); else location.hash = a; };
+function zeigen() {
+  const a = ANSICHTEN[location.hash.slice(1)] ? location.hash.slice(1) : 'start';
+  abbrechen(); still(); if (blatt.open) blatt.close();
+  if (a !== 'ueben') { document.body.classList.remove('uebt'); U = null; }
+  ansicht = a; leiste.hidden = false;
+  leiste.innerHTML = MENUE.map(([i, n, s]) => `<a href="#${i}" ${i === a ? 'aria-current="page"' : ''}>${s}${n}</a>`).join('');
+  if (a === 'ueben' && !heutigerStapel().length) return gehe('start');
+  ANSICHTEN[a](); scrollTo(0, 0);
+}
+let tagJetzt = heute();
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { abbrechen(); still(); return; }
+  const neuerTag = tagJetzt !== heute(); tagJetzt = heute();
+  if ((await auffrischen().catch(() => false)) || neuerTag) { sammeln(); if (ansicht === 'start' || ansicht === 'woerter' || (ansicht === 'ueben' && neuerTag)) zeigen(); }
+});
+addEventListener('hashchange', zeigen);
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installieren = e; if (ansicht === 'start') start(); });
+addEventListener('appinstalled', () => { installieren = null; if (ansicht === 'start') start(); melde('Installiert. Du findest den Daruma auf deinem Startbildschirm.'); });
+
+async function bereitschaft() {
+  if (!('serviceWorker' in navigator)) return;
+  const hatte = !!navigator.serviceWorker.controller; let laedt = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hatte && !laedt) { laedt = true; location.reload(); } });
+  const r = await navigator.serviceWorker.register('sw.js');
+  const anbieten = (w) => melde('Es gibt eine neue Version.', 'Aktualisieren', () => w.postMessage('jetzt'), 0);
+  if (r.waiting && hatte) anbieten(r.waiting);
+  r.addEventListener('updatefound', () => { const w = r.installing; w?.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) anbieten(w); }); });
+}
+try {
+  const [d, b] = await Promise.all([holen('data/woerter.json'), holen('data/bilder.json'), modelleDa(), laden().catch((e) => { console.error(e); melde('Dein Lernstand ist in diesem Fenster nicht erreichbar, zum Beispiel im privaten Modus.', null, null, 0); })]);
+  GRUND = d.woerter; THEMEN = d.themen; BILDER = b; sammeln();
+  if (S.eigene.some((w) => w.p && !BILDER[w.p])) await alleBilder().catch(() => {});
+  zeigen(); bereitschaft().catch(console.error);
+} catch (e) { console.error(e); seite.innerHTML = '<p class="warte">Die App konnte nicht geladen werden. Prüfe die Verbindung und lade die Seite neu.</p>'; }

@@ -1,1 +1,18 @@
-# daruma-karten
+# Daruma Karten
+
+Japanische Vokabeln mit Karteikarten üben: Bild und deutsches Wort ansehen, das japanische Wort sprechen oder tippen, oder die Karte umdrehen.
+
+- Richtige Wörter kommen nach 1, 3, 7, 14, 30 und 60 Tagen wieder, schwierige öfter.
+- 400 Wörter in 20 Themen, dazu eigene Wörter von Hand oder aus einem Foto.
+- Spracherkennung, Vorlesen und Texterkennung laufen auf dem Gerät. Stimme, Fotos, eigene Wörter und Lernstand werden nicht übertragen.
+- Funktioniert nach dem ersten Laden ohne Internet und lässt sich in Chrome als App installieren.
+
+## Technik
+
+Eine statische Seite ohne Bauschritt: `index.html`, `stil.css` und die Module in `js/`. Zum Ausprobieren reicht ein beliebiger lokaler Webserver.
+
+- Bei jeder Änderung `VERSION` in `sw.js` erhöhen, sonst bekommen installierte Apps sie nicht.
+- Ändern sich Dateien in `data/` oder `vendor/`, dort auch den Namen `daruma-teile-…` erhöhen.
+- Der Lernstand liegt in der IndexedDB `daruma-karten` im Browser, nie in diesem Repository.
+
+Quellen und Lizenzen stehen in [lizenzen/QUELLEN.md](lizenzen/QUELLEN.md).
