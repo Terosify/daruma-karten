@@ -6,6 +6,7 @@ Japanische Vokabeln mit Karteikarten üben: Bild und deutsches Wort ansehen, das
 - 1047 Wörter in 27 Themen, dazu eigene Wörter von Hand oder aus einem Foto.
 - Ein Lernplan in Etappen zu 100 Wörtern bringt die wichtigsten zuerst.
 - Ein eigener Kanji-Modus fragt die Lesung von Wörtern ab, die schon gelernt sind, mit eigenem Lernstand und Strichfolge zu jedem Zeichen.
+- Ein Hörmodus spielt gelernte Wörter vor, gesucht ist das passende von vier Bildern. Auch er hat einen eigenen Lernstand.
 - Spracherkennung, Vorlesen und Texterkennung laufen auf dem Gerät. Stimme, Fotos, eigene Wörter und Lernstand werden nicht übertragen.
 - Funktioniert nach dem ersten Laden ohne Internet und lässt sich in Chrome als App installieren.
 

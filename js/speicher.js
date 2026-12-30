@@ -20,7 +20,7 @@ const kv = async (art, f) => {
 export const VORGABE = {
   neu: 5, aus: [], ruby: true, umschrift: false, vorlesen: false, autoMikro: false, toene: true, langsam: false, stimme: 'auto',
 };
-export const leer = () => ({ v: 1, rev: 0, stand: {}, kanji: {}, tage: {}, eigene: [], wahl: { ...VORGABE } });
+export const leer = () => ({ v: 1, rev: 0, stand: {}, kanji: {}, hoeren: {}, tage: {}, eigene: [], wahl: { ...VORGABE } });
 
 export let S = leer();
 export async function laden() {
@@ -58,7 +58,7 @@ export function pruefen(x) {
   if (!x || typeof x !== 'object' || x.v !== 1 || typeof x.stand !== 'object') throw new Error('Das ist keine Sicherung dieser App.');
   const s = leer();
   s.rev = zahl(x.rev);
-  for (const feld of ['stand', 'kanji']) for (const [id, e] of Object.entries(x[feld] ?? {})) {
+  for (const feld of ['stand', 'kanji', 'hoeren']) for (const [id, e] of Object.entries(x[feld] ?? {})) {
     if (!e || typeof e !== 'object') continue;
     const n = { s: Math.min(6, zahl(e.s)), d: zahl(e.d), r: zahl(e.r), f: zahl(e.f), z: zahl(e.z) };
     if (e.x) n.x = zahl(e.x); if (e.g) n.g = zahl(e.g); if (e.p) n.p = 1;

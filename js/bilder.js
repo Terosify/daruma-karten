@@ -3,6 +3,7 @@
 const strich = (d, extra = '') => `<svg viewBox="0 0 24 24" aria-hidden="true" class="sy"><g fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">${d}</g>${extra}</svg>`;
 export const SY = {
   kanji: strich('<path d="M12 2.6v2.6M4.4 9V6.4h15.2V9M8 10.6h7.6L12 13.4v5.9q0 2-2.6 1.6M4.6 15.4h14.8"/>'),
+  hoeren: strich('<path d="M4 14.500v-2.500a8 8 0 0 1 16 0v2.500"/><rect x="2.800" y="13.500" width="4.600" height="7" rx="2" fill="currentColor"/><rect x="16.600" y="13.500" width="4.600" height="7" rx="2" fill="currentColor"/>'),
   mikro: strich('<rect x="9" y="2.5" width="6" height="11.5" rx="3" fill="currentColor"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3.5M8.5 21.5h7"/>'),
   drehen: strich('<path d="M4 12a8 8 0 0 1 13.7-5.6L20 8.6M20 3.6v5h-5M20 12a8 8 0 0 1-13.7 5.6L4 15.4M4 20.4v-5h5"/>'),
   tasten: strich('<rect x="2.5" y="5.5" width="19" height="13" rx="3"/><path d="M6.5 9.5h.01M10.2 9.5h.01M13.8 9.5h.01M17.5 9.5h.01M6.5 14.5h.01M17.5 14.5h.01M10 14.5h4"/>'),

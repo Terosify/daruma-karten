@@ -18,6 +18,7 @@
   ],
   "shortcuts": [
     { "name": "Üben", "url": "./#ueben", "icons": [{ "src": "img/symbol-192.png", "sizes": "192x192" }] },
+    { "name": "Hören", "url": "./#hoeren", "icons": [{ "src": "img/symbol-192.png", "sizes": "192x192" }] },
     { "name": "Vokabeln hinzufügen", "url": "./#neu", "icons": [{ "src": "img/symbol-192.png", "sizes": "192x192" }] }
   ]
 }

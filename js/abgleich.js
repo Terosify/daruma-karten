@@ -35,6 +35,9 @@ export function lang(s) {
   return aus;
 }
 
+/** Klingen zwei Wörter gleich, etwa 橋 und 箸? Auch weitere gültige Lesungen zählen. */
+export const klingtGleich = (a, b) => { const l = new Set(lesungen(a).map(lang)); return lesungen(b).some((x) => l.has(lang(x))); };
+
 /** Kana als Lautfolge, damit ähnlich Klingendes nah beieinander liegt. */
 function laute(s) {
   const o = [];

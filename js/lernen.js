@@ -92,23 +92,39 @@ export function serie(tage, heute) {
   return n;
 }
 
-// ---------- Kanji-Modus: eigener Lernstand je Wort in Kanji-Schreibweise ----------
+// ---------- Kanji- und Hörmodus: eigener Lernstand je Wort und Modus ----------
+/** Frei ist ein Wort, das an zwei Tagen richtig war oder als bekannt gilt. Begonnenes bleibt frei, Pausiertes nicht. */
+export function frei(w, stand, eigen) {
+  const e = stand[w.id];
+  return !e?.p && (!!eigen[w.id] || (!!e && (e.r >= 2 || e.s >= 4)));
+}
+/** Was aus den freien Wörtern `l` heute ansteht. */
+function anstehend(l, eigen, heute) {
+  const faellig = l.filter((w) => { const e = eigen[w.id]; return e && e.g !== heute && e.d <= heute; }).sort((a, b) => schwaeche(eigen[b.id]) - schwaeche(eigen[a.id]));
+  return { frei: l, faellig, neu: l.filter((w) => !eigen[w.id]) };
+}
+export const hoerStapel = (woerter, stand, hoeren, heute) => anstehend(woerter.filter((w) => frei(w, stand, hoeren)), hoeren, heute);
 export const zeichenIn = (jp) => [...new Set(jp.match(/[々\u3400-\u4dbf\u4e00-\u9fff]/g) ?? [])];
 
-/** Frei ist ein Wort mit Kanji, das an zwei Tagen richtig war oder als bekannt gilt. Begonnenes bleibt frei, Pausiertes nicht. */
-export function kanjiFrei(w, stand, kanji) {
-  if (!zeichenIn(w.jp).length) return false;
-  const e = stand[w.id];
-  return !e?.p && (!!kanji[w.id] || (!!e && (e.r >= 2 || e.s >= 4)));
-}
-export function kanjiStapel(woerter, stand, kanji, heute) {
-  const frei = woerter.filter((w) => kanjiFrei(w, stand, kanji));
-  const faellig = frei.filter((w) => { const e = kanji[w.id]; return e && e.g !== heute && e.d <= heute; }).sort((a, b) => schwaeche(kanji[b.id]) - schwaeche(kanji[a.id]));
-  return { frei, faellig, neu: frei.filter((w) => !kanji[w.id]) };
-}
+export const kanjiFrei = (w, stand, kanji) => zeichenIn(w.jp).length > 0 && frei(w, stand, kanji);
+export const kanjiStapel = (woerter, stand, kanji, heute) => anstehend(woerter.filter((w) => kanjiFrei(w, stand, kanji)), kanji, heute);
 /** Eine Runde: erst Fälliges, dann Neues, in gemischter Folge. */
 export const RUNDE = 10;
-export const kanjiRunde = ({ faellig, neu }, zufall = Math.random) => mischen([...faellig, ...neu].slice(0, RUNDE), zufall);
+export const zusatzRunde = ({ faellig, neu }, zufall = Math.random) => mischen([...faellig, ...neu].slice(0, RUNDE), zufall);
+
+const kurz = (s) => s.toLowerCase().replace(/\([^)]*\)/g, '').split(/[,;/]/).map((x) => x.trim()).filter(Boolean);
+/** Vier Bilder fürs Hören: das richtige und drei andere, gern aus demselben Thema, nie mit gleichem Klang, Bild oder gleicher Bedeutung. */
+export function auswahl(w, bekannt, alle, bildVon, gleicherKlang, zufall = Math.random) {
+  const hat = [w], de = new Set(kurz(w.de)), bilder = new Set([bildVon(w)]);
+  const nimm = (l) => { for (const x of l) {
+    if (hat.length > 3) return;
+    const b = bildVon(x); if (!b || bilder.has(b) || kurz(x.de).some((d) => de.has(d)) || hat.some((y) => y === x || gleicherKlang(x, y))) continue;
+    hat.push(x); bilder.add(b); for (const d of kurz(x.de)) de.add(d);
+  } };
+  const b = mischen(bekannt, zufall);
+  nimm(b.filter((x) => x.t === w.t).slice(0, 60)); if (hat.length < 4) nimm(mischen(alle.filter((x) => x.t === w.t), zufall).slice(0, 60)); if (hat.length < 4) nimm(b.slice(0, 80)); if (hat.length < 4) nimm(mischen(alle, zufall).slice(0, 80));
+  return mischen(hat, zufall);
+}
 
 /** Ab drei richtigen Tagen ist das Bild verdeckt, außer die Schreibung hat mehrere gängige Lesungen. */
 export const bildVerdeckt = (w, e, woerter) => !!e && e.s >= 3 && !w.b && !woerter.some((x) => x !== w && x.jp === w.jp);
