@@ -34,20 +34,21 @@ export const schwaeche = (e) => (e ? (e.f + 1) / (e.r + e.f + 2) + (HOCH - e.s) 
 export const schwierig = (e) => !!e && !e.p && e.f > 0 && (e.s <= 2 || e.f / (e.r + e.f) > 0.4);
 export const sitzt = (e) => !!e && !e.p && e.s >= 4;
 
-/** Reihenfolge der neuen Wörter: eigene zuerst, danach reihum aus jedem Thema das nächste. */
+/** Reihenfolge der neuen Wörter: eigene zuerst, danach der Lernplan, so wie die Wortliste sortiert ist. */
 export function neueWoerter(woerter, stand, aus) {
-  const eigene = [], themen = new Map();
-  for (const w of woerter) {
-    if (stand[w.id]) continue;
-    if (w.eigen) { eigene.push(w); continue; }
-    if (aus.includes(w.t)) continue;
-    if (!themen.has(w.t)) themen.set(w.t, []);
-    themen.get(w.t).push(w);
+  const offen = woerter.filter((w) => !stand[w.id] && (w.eigen || !aus.includes(w.t)));
+  return [...offen.filter((w) => w.eigen), ...offen.filter((w) => !w.eigen)];
+}
+
+/** Der Lernplan in Etappen zu 100 Wörtern. `jetzt` ist die erste Etappe, in der noch neue Wörter warten. */
+export const ETAPPE = 100;
+export function etappen(grund, stand, aus = []) {
+  const l = [];
+  for (let i = 0; i < grund.length; i += ETAPPE) {
+    const w = grund.slice(i, i + ETAPPE);
+    l.push({ nr: l.length + 1, w, da: w.filter((x) => stand[x.id]).length, sitzt: w.filter((x) => sitzt(stand[x.id])).length, offen: w.some((x) => !stand[x.id] && !aus.includes(x.t)) });
   }
-  // Wer in einem Thema schon weiter ist, bekommt dort trotzdem nur das nächste Wort.
-  const listen = [...themen.values()], reihum = [];
-  for (let i = 0; listen.some((l) => i < l.length); i++) for (const l of listen) if (l[i]) reihum.push(l[i]);
-  return [...eigene, ...reihum];
+  return { l, jetzt: l.find((e) => e.offen) };
 }
 
 const mischen = (l, zufall) => {

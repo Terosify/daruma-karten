@@ -96,15 +96,26 @@ function start() {
   </section>
   ${einrichtenNoetig() ? `<div class="kasten" id="einricht"><h2>Zum Sprechen einrichten</h2><p>Einmalig ${brauchtMund() ? '40' : '30'} MB laden, am besten im WLAN. Danach versteht dich die App ohne Internet, und deine Stimme bleibt auf dem Handy.</p><button class="kn blau" id="einr">Spracherkennung laden</button></div>` : ''}
   ${installieren ? `<div class="kasten"><h2>Als App installieren</h2><p>Dann liegt der Daruma auf deinem Startbildschirm und öffnet ohne Browserleiste.</p><button class="kn blau" id="inst">Installieren</button></div>` : ''}
+  ${lernplan()}
   <section class="block"><h2>Dein Wortschatz</h2><div class="anteile" aria-hidden="true">${teile.map(([, n, c]) => (n ? `<i style="flex:${n};background:${c}"></i>` : '')).join('')}</div>
     <div class="zahlen">${teile.map(([t, n, c]) => `<div style="--c:${c}"><b>${n}</b><span>${t}</span></div>`).join('')}</div></section>
   ${schwer.length ? `<section class="block"><h2>Damit tust du dich schwer</h2><div>${schwer.map(zeile).join('')}</div></section>` : ''}`;
   const an = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
-  an('los', () => gehe('ueben')); an('einr', einrichten);
+  an('los', () => gehe('ueben')); an('einr', einrichten); an('plan', () => { filter = 'plan'; suche = ''; gehe('woerter'); });
   an('schwach', () => { tag.e = [...new Set([...(tag.e ?? []), ...L.extraRunde(woerter, S.stand, heute()).map((w) => w.id)])]; speichern(); gehe('ueben'); });
   an('mehr', () => { tag.n -= Math.min(nochNeu, S.wahl.neu); speichern(); gehe('ueben'); });
   an('inst', async () => { installieren.prompt(); await installieren.userChoice; installieren = null; start(); });
   if (ohr.zustand === 'laedt') { const k = $('#einricht'); if (k) k.innerHTML = '<h2>Spracherkennung wird geladen</h2>'; }
+}
+
+function lernplan() {
+  const { l, jetzt } = L.etappen(GRUND, S.stand, S.wahl.aus), naechste = L.neueWoerter(woerter, S.stand, S.wahl.aus);
+  if (!jetzt) return '<section class="block"><h2>Dein Lernplan</h2><p>Du hast alle Wörter aus dem Plan begonnen. Jetzt geht es ums Behalten.</p></section>';
+  const tage = S.wahl.neu ? Math.ceil(naechste.length / S.wahl.neu) : 0, dauer = tage > 60 ? `${Math.round(tage / 30)} Monaten` : tage > 13 ? `${Math.round(tage / 7)} Wochen` : mal(tage, 'Tag', 'Tagen');
+  return `<section class="block"><h2>Dein Lernplan</h2><p class="etappe"><b>Etappe ${jetzt.nr} von ${l.length}</b><span>${jetzt.da} von ${jetzt.w.length} Wörtern begonnen</span></p>
+  <div class="balken" role="img" aria-label="${jetzt.da} von ${jetzt.w.length}"><i style="width:${(100 * jetzt.da) / jetzt.w.length}%"></i></div>
+  <p class="klein sub">Die wichtigsten Wörter kommen zuerst.${tage ? ` Mit ${mal(S.wahl.neu, 'neuem Wort', 'neuen Wörtern')} am Tag hast du in etwa ${dauer} alle ${GRUND.length} einmal gelernt.` : ''}</p>
+  <div class="gleich"><span>Als Nächstes</span>${naechste.slice(0, 5).map((w) => `<button class="b" data-wort="${esc(w.id)}" aria-label="${esc(w.de)}">${bildOderLeer(w)}</button>`).join('')}</div><button class="kn hell" id="plan">Ganzen Plan ansehen</button></section>`;
 }
 
 // ---------- Üben ----------
@@ -126,7 +137,7 @@ function naechste() {
   <div class="buehne"><div class="karte" id="karte">
     <button class="seite vorn" id="vorn" aria-label="${esc(w.de)}${w.h ? ', ' + esc(w.h) : ''}. Karte umdrehen">${U.neu ? '<span class="marke">Neues Wort</span>' : ''}${bildHtml(w) ? `<span class="bild">${bildHtml(w)}</span>` : ''}<span class="de" lang="de">${esc(w.de)}</span>${w.h ? `<span class="sub">${esc(w.h)}</span>` : ''}</button>
     <div class="seite hinten" id="hinten" inert>${bildHtml(w) ? `<span class="bild">${bildHtml(w)}</span>` : ''}<span class="sub">${esc(w.de)}</span><span class="jp" lang="ja" style="--g:min(${l <= 3 ? 76 : l <= 5 ? 58 : l <= 7 ? 44 : 34}px, ${(74 / l).toFixed(1)}vw)">${jp}</span>
-      ${w.jp !== w.k && !istKatakana(w.jp) ? `<span class="lesung" lang="ja">${esc(w.k)}</span>` : ''}${S.wahl.umschrift ? `<span class="romaji">${esc(w.r ?? romaji(w.k))}</span>` : ''}
+      ${w.jp !== w.k && !istKatakana(w.jp) ? `<span class="lesung" lang="ja">${esc(w.k)}</span>` : ''}${S.wahl.umschrift ? `<span class="romaji">${esc(w.r ?? romaji(w.k))}</span>` : ''}${hoeflich(w)}
       <button class="hoer" id="nochmal">${SY.ton} Anhören</button></div></div></div>
   <div class="unten" id="unten"></div></div>`;
   $('#raus').onclick = () => gehe('start');
@@ -135,6 +146,7 @@ function naechste() {
   griffe();
   if (S.wahl.autoMikro && ohr.zustand === 'bereit') sprechen();
 }
+const hoeflich = (w) => (w.m ? `<span class="sub">höflich: <span lang="ja">${esc(w.m)}</span></span>` : '');
 function griffe(hinweis = '') {
   const k = kannHoeren();
   $('#unten').className = 'unten';
@@ -245,7 +257,7 @@ addEventListener('keydown', (e) => {
 });
 
 // ---------- Wörter ----------
-let filter = 'alle', suche = '';
+let filter = 'plan', suche = '';
 const stufeFarbe = (e) => (e.s >= 4 ? 'var(--gr)' : e.s >= 2 ? '#ffb020' : 'var(--ro)');
 const stufe = (e) => (!e ? '' : e.p ? '<span>pausiert</span>' : `<div class="stufe" style="--c:${stufeFarbe(e)}" role="img" aria-label="Stufe ${e.s} von 6">${[1, 2, 3, 4, 5, 6].map((i) => `<i class="${i <= Math.max(1, e.s) ? 'an' : ''}"></i>`).join('')}</div>`);
 const zeile = (w) => `<div class="zeile"><span class="b">${bildOderLeer(w)}</span><button class="t" data-wort="${esc(w.id)}"><b lang="ja">${esc(w.jp)}</b><span>${w.jp !== w.k && !istKatakana(w.jp) ? `<span lang="ja">${esc(w.k)}</span> · ` : ''}${esc(w.de)}</span>${stufe(S.stand[w.id])}</button><button class="rund" data-ton="${esc(w.id)}" aria-label="${esc(w.jp)} anhören">${SY.ton}</button></div>`;
@@ -255,8 +267,8 @@ seite.addEventListener('click', (e) => {
   if (w) einzeln(woerter.find((x) => x.id === w.dataset.wort));
 });
 function liste() {
-  const chips = [['alle', 'Alle'], ['schwer', 'Schwierig'], ['sitzt', 'Sitzt'], ...(S.eigene.length ? [['eigene', 'Eigene']] : []), ...THEMEN];
-  if (!chips.some((c) => c[0] === filter)) filter = 'alle';
+  const chips = [['plan', 'Lernplan'], ['alle', 'Alle'], ['schwer', 'Schwierig'], ['sitzt', 'Sitzt'], ...(S.eigene.length ? [['eigene', 'Eigene']] : []), ...THEMEN];
+  if (!chips.some((c) => c[0] === filter)) filter = 'plan';
   seite.innerHTML = `<header class="titel"><h1>Wörter</h1></header><input type="search" id="suche" placeholder="Deutsch oder Japanisch" aria-label="Wörter suchen" value="${esc(suche)}" autocomplete="off">
   <div class="chips" role="group" aria-label="Auswahl">${chips.map(([i, n, p]) => `<button class="chip" data-f="${i}" aria-pressed="${i === filter}">${p ? svg(BILDER[p]) : ''}${esc(n)}</button>`).join('')}</div><div id="treffer"></div>`;
   const zeigen = () => {
@@ -265,6 +277,7 @@ function liste() {
       if (q) return w.de.toLowerCase().includes(q) || w.jp.includes(q) || w.k.includes(h) || (q.length > 1 && romaji(w.k).startsWith(q));
       return filter === 'alle' || (filter === 'schwer' ? L.schwierig(e) : filter === 'sitzt' ? L.sitzt(e) : w.t === filter); });
     if (filter === 'schwer' && !q) l.sort((a, b) => L.schwaeche(S.stand[b.id]) - L.schwaeche(S.stand[a.id]));
+    if (filter === 'plan' && !q) return planListe();
     const an = thema && !S.wahl.aus.includes(filter);
     $('#treffer').innerHTML = (thema && !q ? `<button class="schalter" role="switch" id="thema" aria-checked="${an}"><span>Neue Wörter aus diesem Thema lernen</span><i></i></button>` : '')
       + (l.slice(0, 120).map(zeile).join('') || `<p class="sub" style="padding:28px 0">${q ? 'Kein Wort gefunden. Unter „Hinzufügen“ kannst du es selbst anlegen.' : filter === 'schwer' ? 'Zurzeit macht dir kein Wort Probleme.' : 'Hier ist noch nichts. Übe ein paar Tage, dann füllt sich die Liste.'}</p>`)
@@ -275,16 +288,26 @@ function liste() {
   $('.chips').onclick = (e) => { const c = e.target.closest('[data-f]'); if (!c) return; filter = c.dataset.f; suche = ''; $('#suche').value = ''; for (const x of document.querySelectorAll('.chip')) x.setAttribute('aria-pressed', x === c); zeigen(); };
   zeigen(); $(`.chip[data-f="${filter}"]`)?.scrollIntoView({ inline: 'center', block: 'nearest' });
 }
+function planListe() {
+  const { l, jetzt } = L.etappen(GRUND, S.stand, S.wahl.aus);
+  $('#treffer').innerHTML = `<p class="klein sub" style="padding:14px 0">Der Plan mischt Grundwörter und Neues, Wichtiges zuerst. Themen, die du ausschaltest, werden übersprungen. Eigene Wörter kommen vor dem Plan dran.</p>`
+    + l.map((e) => `<details class="stufen" data-e="${e.nr - 1}"><summary><span><b>Etappe ${e.nr}</b><small>${e === jetzt ? 'Hier bist du gerade: ' : ''}${e.da ? `${e.da} von ${e.w.length} begonnen${e.sitzt ? `, ${e.sitzt} sitzen` : ''}` : mal(e.w.length, 'neues Wort', 'neue Wörter')}</small></span></summary><div></div></details>`).join('');
+  for (const d of document.querySelectorAll('.stufen')) {
+    const fuellen = () => { if (d.open && !d.lastElementChild.childElementCount) d.lastElementChild.innerHTML = l[d.dataset.e].w.map(zeile).join(''); };
+    d.ontoggle = fuellen; if (l[d.dataset.e] === jetzt) { d.open = true; fuellen(); }
+  }
+}
 const neuZeichnen = () => ({ start, woerter: liste }[ansicht]?.());
 function einzeln(w) {
   const e = S.stand[w.id], tage = e && e.d - heute();
-  zeigeBlatt(`<div class="gross">${bildHtml(w) ? `<span class="bild">${bildHtml(w)}</span>` : ''}<span class="jp" lang="ja">${esc(w.jp)}</span>${w.jp !== w.k ? `<span class="lesung" lang="ja">${esc(w.k)}</span>` : ''}<span class="romaji">${esc(w.r ?? romaji(w.k))}</span><h2>${esc(w.de)}</h2>${w.h ? `<p class="sub">${esc(w.h)}</p>` : ''}
+  zeigeBlatt(`<div class="gross">${bildHtml(w) ? `<span class="bild">${bildHtml(w)}</span>` : ''}<span class="jp" lang="ja">${esc(w.jp)}</span>${w.jp !== w.k ? `<span class="lesung" lang="ja">${esc(w.k)}</span>` : ''}<span class="romaji">${esc(w.r ?? romaji(w.k))}</span>${hoeflich(w)}<h2>${esc(w.de)}</h2>${w.h ? `<p class="sub">${esc(w.h)}</p>` : ''}
     <p class="sub">${!e ? 'Noch nicht geübt' : e.p ? 'Pausiert: kommt nicht mehr dran' : `${e.r}-mal richtig, ${e.f}-mal falsch. ${tage <= 0 ? 'Heute dran' : tage === 1 ? 'Morgen wieder dran' : `In ${tage} Tagen wieder dran`}`}</p></div>
-  <div class="stapel"><button class="kn blau" id="ton">${SY.ton} Anhören</button><div class="zwei"><button class="kn hell" id="pause">${e?.p ? 'Wieder üben' : 'Pausieren'}</button>${w.eigen ? '<button class="kn hell" id="aendern">Ändern</button>' : e ? '<button class="kn hell" id="neu">Neu lernen</button>' : '<button class="kn hell" data-zu>Schließen</button>'}</div>${w.eigen ? '<button class="leise" id="loeschen">Wort löschen</button>' : ''}</div>`, (b) => {
+  <div class="stapel"><button class="kn blau" id="ton">${SY.ton} Anhören</button><div class="zwei"><button class="kn hell" id="pause">${e?.p ? 'Wieder üben' : 'Pausieren'}</button>${w.eigen ? '<button class="kn hell" id="aendern">Ändern</button>' : e ? '<button class="kn hell" id="neu">Neu lernen</button>' : '<button class="kn hell" id="kann">Kenne ich</button>'}</div>${w.eigen ? '<button class="leise" id="loeschen">Wort löschen</button>' : ''}</div>`, (b) => {
     const an = (id, f) => { const k = $('#' + id, b); if (k) k.onclick = f; };
     an('ton', () => { tonFreigeben(); lies(w); });
     an('pause', () => { const x = S.stand[w.id] ??= { s: 0, d: heute(), r: 0, f: 0, z: 0 }; if (x.p) { delete x.p; if (!x.r && !x.f) delete S.stand[w.id]; } else x.p = 1; speichern(); b.close(); neuZeichnen(); });
     an('neu', () => { const alt = S.stand[w.id]; delete S.stand[w.id]; speichern(); b.close(); neuZeichnen(); melde(`„${w.de}“ beginnt von vorn.`, 'Rückgängig', () => { S.stand[w.id] = alt; speichern(); neuZeichnen(); }); });
+    an('kann', () => { S.stand[w.id] = L.bekannt(heute()); speichern(); b.close(); neuZeichnen(); melde(`„${w.de}“ kommt erst in zwei bis drei Wochen zur Kontrolle.`, 'Rückgängig', () => { delete S.stand[w.id]; speichern(); neuZeichnen(); }); });
     an('aendern', () => bearbeiten(w));
     an('loeschen', () => { const i = S.eigene.indexOf(w), alt = S.stand[w.id]; S.eigene.splice(i, 1); delete S.stand[w.id]; sammeln(); speichern(); b.close(); neuZeichnen(); melde(`„${w.de}“ gelöscht.`, 'Rückgängig', () => { S.eigene.splice(i, 0, w); if (alt) S.stand[w.id] = alt; sammeln(); speichern(); neuZeichnen(); }); });
   });
@@ -294,7 +317,7 @@ function einzeln(w) {
 const eigenId = (jp, k) => `eigen:${jp}/${k}`;
 const gibtEs = (jp, k) => woerter.find((w) => w.jp === jp && w.k === k);
 function hinzu() {
-  seite.innerHTML = `<header class="titel"><h1>Vokabeln hinzufügen</h1><p class="sub">Eigene Wörter kommen als Nächstes dran, vor den Wörtern aus den Themen.</p></header>
+  seite.innerHTML = `<header class="titel"><h1>Vokabeln hinzufügen</h1><p class="sub">Eigene Wörter kommen als Nächstes dran, noch vor dem Lernplan.</p></header>
   <section class="stapel" style="padding-bottom:26px"><h2>Aus einem Foto</h2><p class="klein sub">Fotografiere eine Vokabelliste oder nimm einen Screenshot. Am besten klappt es gerade, scharf und bei gutem Licht. Das Bild bleibt auf dem Handy.</p>
   <div class="zwei"><button class="kn" id="kam">${SY.kamera} Foto</button><button class="kn hell" id="gal">${SY.galerie} Galerie</button></div><input type="file" id="f1" accept="image/*" capture="environment" hidden><input type="file" id="f2" accept="image/*" hidden></section>
   <section class="block"><h2>Von Hand</h2><div id="hand"></div></section>`;
@@ -313,7 +336,7 @@ function formular(ort, w, fertig, knopf) {
   const f = (i) => $('#' + i, ort), zeig = () => { f('wb').innerHTML = `<span class="b">${bildOderLeer(wahl)}</span><span>${wahl.p || wahl.bild ? 'Bild ändern' : 'Bild auswählen'}</span>`; };
   const bildVon = async (de) => { if (selbst || !de) return; const { bildZu } = await import('./lesen.js'); wahl = { p: (await buch()).de.get(de.toLowerCase())?.[0]?.p ?? bildZu(de, await alleBilder()) ?? undefined }; zeig(); };
   zeig(); if (w.p && !BILDER[w.p]) alleBilder().then(zeig);
-  f('wde').onchange = async () => { const de = f('wde').value.trim(); if (!de) return; const b = await buch(); const k = (b.de.get(de.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ?? []).slice(0, 6);
+  f('wde').onchange = async () => { const de = f('wde').value.trim(); if (!de) return; const b = await buch(); const k = (b.de.get(de.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')) ?? []).filter((x, i, l) => l.findIndex((y) => y.jp === x.jp && y.k === x.k) === i).slice(0, 6);
     f('vor').hidden = !k.length || !!f('wjp').value; f('vor').replaceChildren(...k.map((x) => { const c = Object.assign(document.createElement('button'), { type: 'button', className: 'chip', textContent: x.jp === x.k ? x.jp : `${x.jp} ${x.k}`, lang: 'ja' }); c.onclick = () => { f('wjp').value = x.jp; f('wk').value = x.k; f('vor').hidden = true; }; return c; })); bildVon(de); };
   f('wjp').onchange = async () => { const jp = f('wjp').value.trim(); if (!jp || f('wk').value) return; if (istKana(jp)) { f('wk').value = hira(jp); return; } const e = (await buch()).finde(jp); if (e) { f('wk').value = e.k; if (!f('wde').value) { f('wde').value = e.de; bildVon(e.de); } } };
   f('wb').onclick = () => bildWaehlen(f('wde').value, (x) => { selbst = true; wahl = x; zeig(); });
@@ -392,7 +415,7 @@ function einstellungen() {
   <p class="klein sub">${hs ? 'Automatisch nutzt die Stimme deines Handys. Klingt sie nicht gut, probier eine eingebaute (einmalig 10 MB).' : 'Dein Handy bietet diesem Browser keine japanische Stimme ohne Internet an. Deshalb spricht die eingebaute (einmalig 10 MB).'}</p>${sch('langsam', 'Langsam vorlesen')}<button class="kn hell" id="probe">${SY.ton} Probe hören</button></section>
   <section class="block"><h2>Sicherung</h2><p class="klein sub">Dein Lernstand liegt nur in diesem Browser. Wenn du die Browserdaten löschst oder das Handy wechselst, brauchst du eine Sicherungsdatei.</p><div class="zwei"><button class="kn hell" id="sich">Sichern</button><button class="kn hell" id="wieder">Einspielen</button></div><input type="file" id="sf" accept="application/json,.json" hidden></section>
   <section class="block"><h2>Datenschutz</h2><p class="klein">Stimme, Fotos, eigene Wörter und Lernstand verlassen dein Handy nicht. Die App lädt nur ihre eigenen Dateien; Verbindungen zu anderen Servern sind gesperrt. Es gibt kein Konto, keine Cookies und keine Statistik.</p>
-  <details><summary>Quellen und Lizenzen</summary><ul><li>Bilder: Fluent Emoji von Microsoft (MIT), Suchwörter von emojibase und Unicode CLDR</li><li>Wörterbuch: JMdict der <a href="https://www.edrdg.org/">Electronic Dictionary Research and Development Group</a> (CC BY-SA 4.0), aufbereitet von jmdict-simplified</li><li>Spracherkennung und Stimme: chibi-runtime, chibi-asr, chibi-tts, chibi-yomi von Simulacra (Apache 2.0)</li><li>Texterkennung: Tesseract und tesseract.js (Apache 2.0)</li><li>Schriften: Nunito und M PLUS Rounded 1c (SIL OFL 1.1)</li></ul></details></section>
+  <details><summary>Quellen und Lizenzen</summary><ul><li>Bilder: Fluent Emoji von Microsoft (MIT), Suchwörter von emojibase und Unicode CLDR</li><li>Flaggen: circle-flags von HatScripts (MIT)</li><li>Reihenfolge im Lernplan: nach Häufigkeiten aus wordfreq von Robyn Speer (CC BY-SA 4.0) und der JLPT-N5-Liste von tanos.co.uk (CC BY)</li><li>Wörterbuch: JMdict der <a href="https://www.edrdg.org/">Electronic Dictionary Research and Development Group</a> (CC BY-SA 4.0), aufbereitet von jmdict-simplified</li><li>Spracherkennung und Stimme: chibi-runtime, chibi-asr, chibi-tts, chibi-yomi von Simulacra (Apache 2.0)</li><li>Texterkennung: Tesseract und tesseract.js (Apache 2.0)</li><li>Schriften: Nunito und M PLUS Rounded 1c (SIL OFL 1.1)</li></ul></details></section>
   <button class="leise" id="weg" style="color:var(--rot)">Lernstand löschen</button>`;
   $('#stimme').value = !hs && w.stimme === 'handy' ? 'auto' : w.stimme;
   for (const b of document.querySelectorAll('[data-s]')) b.onclick = () => { const k = b.dataset.s; w[k] = !w[k]; b.setAttribute('aria-checked', w[k]); speichern(); };

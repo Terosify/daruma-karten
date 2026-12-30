@@ -122,7 +122,7 @@ async function mitEingebauter(wort, stimme, langsam, id) {
       mund.w.removeEventListener('message', f); data.typ === 'ton' ? ja(data) : nein(new Error(data.text));
     };
     mund.w.addEventListener('message', f);
-    mund.w.postMessage({ typ: 'sprich', id, jp: wort.jp, lesung: kata(wort.k), stimme, tempo: langsam ? 0.7 : 0.95 });
+    mund.w.postMessage({ typ: 'sprich', id, jp: wort.jp, lesung: kata(wort.k.replace(/^(こんにち|こんばん)は$/, '$1わ')), stimme, tempo: langsam ? 0.7 : 0.95 });
   });
   if (id !== sprichNr) return;
   const c = tonCtx(), b = c.createBuffer(1, audio.length, sampleRate);
