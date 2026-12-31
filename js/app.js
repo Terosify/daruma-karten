@@ -558,7 +558,7 @@ function gefunden(l, gelesen = '') {
     for (const c of document.querySelectorAll('[data-i]')) c.onchange = () => { l[c.dataset.i].an = c.checked; z(); };
     for (const c of document.querySelectorAll('[data-a]')) c.onclick = () => { const v = l[c.dataset.a]; zeigeBlatt('<h2>Karte ändern</h2><div id="aend"></div><button class="leise" data-zu>Abbrechen</button>', (b) => formular($('#aend', b), v, (x) => { delete v.p; delete v.bild; delete v.auto; Object.assign(v, x, { sicher: true, an: true, da: false }); b.close(); zeig(); }, 'Übernehmen')); };
     $('#anders').onclick = hinzu; if ($('#ueb')) $('#ueb').onclick = uebersetzen;
-    if (k) k.onclick = () => { const x = l.filter(fertig); x.forEach(neuesWort); melde(`${mal(x.length, 'Karte', 'Karten')} hinzugefügt. Sie kommen als Nächstes dran.`); gehe('start'); };
+    if (k) k.onclick = () => { const x = l.filter(fertig); x.forEach(neuesWort); melde(`${mal(x.length, 'Karte', 'Karten')} hinzugefügt. Sie ${x.length === 1 ? 'kommt' : 'kommen'} als Nächstes dran.`); gehe('start'); };
   };
   zeig(); scrollTo(0, 0);
   if (offen().length) geladen().then((da) => { if (!hier()) return; if (da) uebersetzen(); else { phase = 'frage'; zeig(); } });

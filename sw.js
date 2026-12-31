@@ -1,5 +1,5 @@
 // Hält die App offline bereit. Bei jeder Änderung an der App VERSION erhöhen.
-const VERSION = '6';
+const VERSION = '7';
 const HUELLE = 'daruma-huelle-' + VERSION, TEILE = 'daruma-teile-1';
 const DATEIEN = ['./', 'index.html', 'stil.css', 'manifest.webmanifest',
   'js/app.js', 'js/abgleich.js', 'js/lernen.js', 'js/speicher.js', 'js/sprache.js', 'js/lesen.js', 'js/satz.js', 'js/uebersetzer.js', 'js/uebersetzer-worker.js', 'js/bilder.js', 'js/mikro-worklet.js', 'js/asr-worker.js', 'js/tts-worker.js',
