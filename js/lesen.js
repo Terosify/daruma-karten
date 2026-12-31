@@ -15,10 +15,17 @@ export async function textAus(leinwand, melden) {
   leser.melden = melden;
   const w = await leser;
   await w.setParameters({ preserve_interword_spaces: '1', user_defined_dpi: '200' });
-  const lies = async () => (await w.recognize(leinwand, {}, { text: true, blocks: true })).data;
-  let d = await lies();
-  if (ohneLesehilfen(leinwand, d.blocks)) d = await lies();
-  return d.blocks ? sauber(d.blocks) : { text: d.text, unsicher: [] };
+  const lies = async (c) => {
+    const einmal = async () => (await w.recognize(c, {}, { text: true, blocks: true })).data;
+    let d = await einmal(); if (ohneLesehilfen(c, d.blocks)) d = await einmal();
+    return d.blocks ? sauber(d.blocks) : { text: d.text, unsicher: [], sicher: 0 };
+  };
+  const klein = kleiner(leinwand, 0.6), note = (r) => r.sicher - 3 * r.unsicher.length, erst = await lies(leinwand); if (note(erst) >= 91) return erst;
+  const dann = await lies(klein); return note(dann) > note(erst) ? dann : erst;      // Sehr große Schrift auf einem Foto überfordert die Erkennung; kleiner gelingt es dann oft.
+}
+function kleiner(c, f) {
+  const k = document.createElement('canvas'); k.width = Math.round(c.width * f); k.height = Math.round(c.height * f);
+  const g = k.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, k.width, k.height); return k;
 }
 const zeilenVon = (bloecke) => (bloecke ?? []).flatMap((b) => b.paragraphs ?? []).flatMap((a) => a.lines ?? []);
 /** Übermalt die kleinen Kana über den Kanji, weil sie die Erkennung stören. Sagt, ob es welche gab. */
@@ -41,21 +48,23 @@ function ohneLesehilfen(c, bloecke) {
   }
   return etwas;
 }
-/** Text ohne das, was die Erkennung in Zeichnungen hineinliest, dazu die Zeichen, bei denen sie sich nicht sicher war. */
+/** Text ohne das, was die Erkennung in Zeichnungen hineinliest, dazu die Zeichen, bei denen sie sich nicht sicher war,
+    und wie sicher sie sich bei den übrigen japanischen Zeichen im Mittel war (0 bis 100). */
 function sauber(bloecke) {
   const abs = bloecke.flatMap((b) => b.paragraphs ?? []), alle = abs.flatMap((a) => a.lines), hoch = (z) => z.bbox.y1 - z.bbox.y0;
   // Kleine Kana über einer Zeile mit Kanji sind deren Lesung und kein eigenes Wort.
   const klein = (z) => /^[\sぁ-ゖァ-ヺー・.,。、'"-]+$/.test(z.text) && alle.some((d) => d !== z && /[一-龯々]/.test(d.text) && hoch(z) < hoch(d) * 0.65
     && d.bbox.y0 > z.bbox.y0 && d.bbox.y0 - z.bbox.y1 < hoch(d) * 0.6 && z.bbox.x0 < d.bbox.x1 && z.bbox.x1 > d.bbox.x0);
-  const rest = (z) => { const t = z.text.replace(/[^ぁ-ゖァ-ヺ一-龯]/g, ''); return t.length === 1 && istKana(t) && !/\p{Ll}{3}/u.test(z.text); }, unsicher = [];   // ein einzelnes Kana ist kein Wort
+  const rest = (z) => { const t = z.text.replace(/[^ぁ-ゖァ-ヺ一-龯]/g, ''); return t.length === 1 && istKana(t) && !/\p{Ll}{3}/u.test(z.text); }, unsicher = [], werte = [];   // ein einzelnes Kana ist kein Wort
   const text = abs.map((a) => a.lines.filter((z) => (z.confidence >= 40 || /\p{Ll}{3}/u.test(z.text)) && !klein(z) && !rest(z)).map((z) => {
     let w = [...(z.words ?? [])], t = z.text.trim();
     for (; w.length > 1 && w.at(-1).confidence < 40 && w.slice(0, -1).some((x) => x.confidence > 80); w.pop()) if (t.endsWith(w.at(-1).text)) t = t.slice(0, -w.at(-1).text.length).trim();
     for (; w.length > 1 && w[0].confidence < 40 && /^[^ぁ-ゖァ-ヺ一-龯]+$/.test(w[0].text); w.shift()) if (t.startsWith(w[0].text)) t = t.slice(w[0].text.length).trim();
+    for (const x of w) for (const c of x.symbols ?? []) if (/[ぁ-ヿ一-龯々]/.test(c.text)) werte.push(c.confidence);
     for (const x of w) if (x.confidence < 40) unsicher.push(x.text.replace(/[^ぁ-ゖァ-ヺー々一-龯]/g, ''));
     return t;
   }).join('\n')).filter(Boolean).join('\n\n');
-  return { text, unsicher: unsicher.filter(Boolean) };
+  return { text, unsicher: unsicher.filter(Boolean), sicher: werte.reduce((s, x) => s + x, 0) / (werte.length || 1) };
 }
 
 /** Bringt ein Foto auf gute Größe und hebt den Kontrast an. `a` = Ausschnitt {x,y,b,h} von 0 bis 1. */
@@ -71,12 +80,12 @@ export function vorbereiten(bild, a = { x: 0, y: 0, b: 1, h: 1 }) {
   for (let s = 0; u < 255 && (s += h[u]) < n * 0.01; u++);
   for (let s = 0; o > 0 && (s += h[o]) < n * 0.05; o--);
   let summe = 0; for (let i = 0; i < 256; i++) summe += i * h[i];
-  const dunkel = summe / n < 110, k = 255 / Math.max(30, o - u);      // heller Text auf dunklem Grund wird umgedreht
-  const w = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const v = Math.max(0, Math.min(255, (p[i * 4] - u) * k)); w[i] = dunkel ? 255 - v : v; }
   // Ein Screenshot hat fast überall dieselbe Papierfarbe, ein Foto nie. Nur Fotos brauchen den Ausgleich.
   let haupt = 0; for (let i = 2; i < 254; i++) haupt = Math.max(haupt, h[i - 2] + h[i - 1] + h[i] + h[i + 1] + h[i + 2]);
-  const foto = haupt <= n * 0.35, papier = foto && grund(w, c.width, c.height);
+  const foto = haupt <= n * 0.35, k = 255 / Math.max(30, o - u), dunkel = summe / n < 110 && (!foto || dunklesPapier(p, c.width, c.height));      // heller Text auf dunklem Grund wird umgedreht
+  const w = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const v = Math.max(0, Math.min(255, (p[i * 4] - u) * k)); w[i] = dunkel ? 255 - v : v; }
+  const papier = foto && grund(w, c.width, c.height);
   if (foto) { const v = w.slice(), b = c.width; for (let i = b + 1; i < n - b - 1; i++) w[i] = (v[i - b - 1] + v[i - b] + v[i - b + 1] + v[i - 1] + v[i] + v[i + 1] + v[i + b - 1] + v[i + b] + v[i + b + 1]) / 9; }   // Bildrauschen
   for (let y = 0, i = 0; y < c.height; y++) for (let x = 0; x < c.width; x++, i++) {
     p[i * 4] = p[i * 4 + 1] = p[i * 4 + 2] = papier ? Math.max(0, Math.min(255, (w[i] / papier(x, y) - 0.3) / 0.5 * 255)) : w[i];
@@ -85,11 +94,18 @@ export function vorbereiten(bild, a = { x: 0, y: 0, b: 1, h: 1 }) {
   return papier ? gerade(c) : c;
 }
 
-/** Dreht ein leicht schief fotografiertes Blatt gerade: beim richtigen Winkel trennen sich Zeilen und Lücken am schärfsten. */
+/** Radiert den dunklen Tisch weg, der bis zum Bildrand reicht, und dreht ein leicht schief fotografiertes Blatt gerade: beim richtigen Winkel trennen sich Zeilen und Lücken am schärfsten. */
 function gerade(c) {
   const f = 500 / Math.max(c.width, c.height), k = document.createElement('canvas'), b = k.width = Math.round(c.width * f), h = k.height = Math.round(c.height * f), g = k.getContext('2d');
   g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, b, h);
-  const q = g.getImageData(0, 0, b, h).data, px = [];
+  const bild = g.getImageData(0, 0, b, h), q = bild.data, px = [], tisch = new Uint8Array(b * h), weiter = [];
+  const pruefe = (i) => { if (!tisch[i] && q[i * 4] < 170) { tisch[i] = 1; weiter.push(i); } };
+  for (let x = 0; x < b; x++) { pruefe(x); pruefe((h - 1) * b + x); } for (let y = 0; y < h; y++) { pruefe(y * b); pruefe(y * b + b - 1); }
+  while (weiter.length) { const i = weiter.pop(), x = i % b; if (x) pruefe(i - 1); if (x < b - 1) pruefe(i + 1); if (i >= b) pruefe(i - b); if (i < (h - 1) * b) pruefe(i + b); }
+  if (tisch.reduce((s, x) => s + x, 0) > b * h * 0.02) {
+    for (let i = 0; i < b * h; i++) { const x = i % b, nah = tisch[i] || (x && tisch[i - 1]) || (x < b - 1 && tisch[i + 1]) || tisch[i - b] || tisch[i + b]; q[i * 4 + 3] = nah ? 255 : 0; if (nah) q[i * 4] = q[i * 4 + 1] = q[i * 4 + 2] = 255; }
+    g.putImageData(bild, 0, 0); c.getContext('2d').drawImage(k, 0, 0, c.width, c.height);
+  }
   for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) if (q[(y * b + x) * 4] < 110) px.push(x - b / 2, y);
   const schaerfe = (grad) => {
     const t = Math.tan(grad * Math.PI / 180), z = new Float32Array(h + 200); let s = 0;
@@ -103,6 +119,16 @@ function gerade(c) {
   const d = n.getContext('2d', { willReadFrequently: true }); d.fillStyle = '#fff'; d.fillRect(0, 0, n.width, n.height); d.imageSmoothingQuality = 'high';
   d.translate(n.width / 2, n.height / 2); d.rotate(-winkel * Math.PI / 180); d.drawImage(c, -c.width / 2, -c.height / 2);
   return n;
+}
+/** Heller Text auf dunklem Grund? Ein helles Blatt auf einem dunklen Tisch zählt nicht: Wo Text steht, ist die häufigere Helligkeit das Papier. */
+function dunklesPapier(p, breit, hoch) {
+  const g = Math.max(16, Math.round(breit / 36)), z = new Uint16Array(256); let hell = 0, dunkel = 0;
+  for (let r = 0; r + g <= hoch; r += g) for (let s = 0; s + g <= breit; s += g) {
+    z.fill(0); let m = 0; for (let y = r; y < r + g; y += 2) for (let x = s; x < s + g; x += 2) { z[p[(y * breit + x) * 4]]++; m++; }
+    const teil = (q) => { let i = 0; for (let a = z[0]; a < m * q; a += z[++i]); return i; }, a = teil(0.04), e = teil(0.96), v = (teil(0.5) - a) / Math.max(1, e - a);
+    if (e - a < 40 || (v > 0.25 && v < 0.75)) continue; if (v > 0.5) hell++; else dunkel++;
+  }
+  return dunkel > hell;
 }
 /** Helligkeit des Papiers an jeder Stelle, damit Schatten und schräges Licht nicht stören. */
 function grund(w, breit, hoch) {
