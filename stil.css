@@ -146,3 +146,6 @@ details{border-top:2px solid var(--li);padding:14px 0}summary{font-weight:800;mi
 .option .lang{font-size:12.5px}
 .worte{display:flex;flex-wrap:wrap;gap:8px}.worte button{position:relative;min-height:50px;min-width:50px;border:2px solid var(--li);border-radius:14px;background:none;font-size:20px;line-height:1.1;padding:6px 12px 13px;overflow:hidden}.worte button::after{content:"";position:absolute;inset:auto 0 0;height:6px;background:var(--c)}
 @media(max-height:700px){.hv{gap:10px;padding:10px}.laut-gross{width:64px;height:64px}.option{min-height:74px;font-size:14px}.option svg,.option img{flex-basis:50px;width:50px}}
+
+/* Wörter aus Daruma Lesen */
+.post{max-height:46dvh;overflow-y:auto}.post p{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:8px 0;border-bottom:2px solid var(--li)}.post b{font-size:21px;line-height:1.5}.post span{color:var(--sub);text-align:right;overflow-wrap:anywhere}.post rt{font-size:.5em;color:var(--sub)}

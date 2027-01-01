@@ -4,6 +4,7 @@ import * as L from './lernen.js';
 import { S, auffrischen, ersetzen, heuteTag, laden, leer, pruefen, sichern } from './speicher.js';
 import { abbrechen, fertigGesprochen, handyStimme, hoeren, hoertZu, klang, mund, ohr, still, tonFreigeben, vorlesen } from './sprache.js';
 import { MB, geladen, uebersetze } from './uebersetzer.js';
+import * as Post from './postfach.js';
 import { SY, darumaBild, landschaft } from './bilder.js';
 
 const $ = (s, w = document) => w.querySelector(s);
@@ -98,13 +99,14 @@ function start() {
       : `<div class="stapel">${koennte ? `<button class="kn" id="schwach">Extra-Runde mit ${mal(koennte, 'Wort', 'Wörtern')}</button>` : ''}${nochNeu && S.wahl.neu ? `<button class="kn ${koennte ? 'hell' : ''}" id="mehr">${mal(Math.min(nochNeu, S.wahl.neu), 'neues Wort', 'neue Wörter')} dazunehmen</button>` : ''}</div>`}
   </section>
   ${einrichtenNoetig() ? `<div class="kasten" id="einricht"><h2>Zum Sprechen einrichten</h2><p>Einmalig ${brauchtMund() ? '40' : '30'} MB laden, am besten im WLAN. Danach versteht dich die App ohne Internet, und deine Stimme bleibt auf dem Handy.</p><button class="kn blau" id="einr">Spracherkennung laden</button></div>` : ''}
+  ${POST.length ? `<div class="kasten"><h2>${mal(POST.length, 'Wort wartet', 'Wörter warten')} auf dich</h2><p>Du hast ${POST.length === 1 ? 'es' : 'sie'} dir in Daruma Lesen gemerkt.</p><button class="kn blau" id="post">Ansehen</button></div>` : ''}
   ${installieren ? `<div class="kasten"><h2>Als App installieren</h2><p>Dann liegt der Daruma auf deinem Startbildschirm und öffnet ohne Browserleiste.</p><button class="kn blau" id="inst">Installieren</button></div>` : ''}
   ${lernplan()}
   <section class="block"><h2>Dein Wortschatz</h2><div class="anteile" aria-hidden="true">${teile.map(([, n, c]) => (n ? `<i style="flex:${n};background:${c}"></i>` : '')).join('')}</div>
     <div class="zahlen">${teile.map(([t, n, c]) => `<div style="--c:${c}"><b>${n}</b><span>${t}</span></div>`).join('')}</div></section>
   ${schwer.length ? `<section class="block"><h2>Damit tust du dich schwer</h2><div>${schwer.map(zeile).join('')}</div></section>` : ''}`;
   const an = (id, f) => { const b = $('#' + id); if (b) b.onclick = f; };
-  an('los', () => gehe('ueben')); an('einr', einrichten); an('plan', () => { filter = 'plan'; suche = ''; gehe('woerter'); });
+  an('los', () => gehe('ueben')); an('einr', einrichten); an('post', postZeigen); an('plan', () => { filter = 'plan'; suche = ''; gehe('woerter'); });
   an('schwach', () => { tag.e = [...new Set([...(tag.e ?? []), ...L.extraRunde(woerter, S.stand, heute()).map((w) => w.id)])]; speichern(); gehe('ueben'); });
   an('mehr', () => { tag.n -= Math.min(nochNeu, S.wahl.neu); speichern(); gehe('ueben'); });
   an('inst', async () => { installieren.prompt(); await installieren.userChoice; installieren = null; start(); });
@@ -445,6 +447,32 @@ function neuesWort({ de, jp, k, p, bild }) {
   const id = eigenId(jp, k); if (S.eigene.some((w) => w.id === id)) return;
   S.eigene.push({ id, t: 'eigene', eigen: 1, de, jp, k, ...(p ? { p } : {}), ...(bild ? { bild } : {}) }); sammeln(); speichern();
 }
+// ---------- Wörter aus Daruma Lesen ----------
+let POST = [], postGefragt = '';
+/** Holt, was in Daruma Lesen übertragen wurde, und fragt einmal nach. Mitten im Üben stört es nicht. */
+async function postHolen() {
+  try {
+    await Post.kenntSchreiben(woerter); const l = await Post.lesen(), doppelt = l.filter((w) => gibtEs(w.jp, hira(w.k)));
+    if (doppelt.length) await Post.leeren(doppelt.map((w) => w.id));
+    POST = l.filter((w) => !doppelt.includes(w));
+  } catch (e) { console.error(e); POST = []; }
+  if (ansicht !== 'start') return; if (POST.length || $('#post')) start();
+  const schl = POST.map((w) => w.id).join(); if (POST.length && schl !== postGefragt && !blatt.open) { postGefragt = schl; postZeigen(); }
+}
+function postZeigen() {
+  const l = POST, n = l.length; if (!n) return;
+  zeigeBlatt(`<h2>${n === 1 ? 'Dieses Wort' : `${n} Wörter`} aus Daruma Lesen übernehmen?</h2><div class="post">${l.map((w) => `<p><b lang="ja">${w.jp === w.k ? esc(w.jp) : `<ruby>${esc(w.jp)}<rt>${esc(w.k)}</rt></ruby>`}</b><span>${esc(w.de)}</span></p>`).join('')}</div>
+    <div class="stapel"><button class="kn" id="ja">${n === 1 ? 'Übernehmen' : `Alle ${n} übernehmen`}</button><button class="kn hell" data-zu>Später</button><button class="leise" id="weg">Nicht übernehmen</button></div>`, (b) => {
+    $('#ja', b).onclick = async () => {
+      $('#ja', b).disabled = true; let alle = {}, bz = null, bu = null;
+      try { [alle, { bildZu: bz }, bu] = await Promise.all([alleBilder(), import('./lesen.js'), buch()]); } catch (e) { console.error(e); }   // ohne Bilder geht es auch
+      for (const w of l) { const k = hira(w.k).replace(/[\s。、！？!?]/g, ''); if (gibtEs(w.jp, k)) continue; neuesWort({ de: w.de, jp: w.jp, k, p: bu?.de.get(w.de.toLowerCase())?.[0]?.p ?? bz?.(w.de, alle) ?? undefined }); }
+      await speichern(); await Post.leeren(l.map((w) => w.id)).catch(console.error); POST = []; b.close(); zeigen(); Post.kenntSchreiben(woerter).catch(() => {});
+      melde(`${mal(n, 'Wort ist', 'Wörter sind')} im Stapel.`);
+    };
+    $('#weg', b).onclick = async () => { await Post.leeren(l.map((w) => w.id)).catch(console.error); POST = []; b.close(); start(); melde('In Ordnung. In Daruma Lesen bleiben die Wörter gemerkt.'); };
+  });
+}
 function formular(ort, w, fertig, knopf) {
   let wahl = { p: w.p, bild: w.bild }, selbst = !!(w.p || w.bild);
   ort.innerHTML = `<form class="stapel" novalidate><label class="feld">Deutsch<input type="text" id="wde" value="${esc(w.de)}" maxlength="120" autocomplete="off"></label><div class="chips" id="vor" style="margin-block:0" hidden></div>
@@ -611,6 +639,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.hidden) { abbrechen(); still(); return; }
   const neuerTag = tagJetzt !== heute(); tagJetzt = heute();
   if ((await auffrischen().catch(() => false)) || neuerTag) { sammeln(); if (['start', 'woerter', 'kanji', 'hoeren'].includes(ansicht) || (U && neuerTag)) zeigen(); }
+  postHolen();
 });
 addEventListener('hashchange', zeigen);
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installieren = e; if (ansicht === 'start') start(); });
@@ -629,5 +658,5 @@ try {
   const [d, b] = await Promise.all([holen('data/woerter.json'), holen('data/bilder.json'), modelleDa(), laden().catch((e) => { console.error(e); melde('Dein Lernstand ist in diesem Fenster nicht erreichbar, zum Beispiel im privaten Modus.', null, null, 0); })]);
   GRUND = d.woerter; THEMEN = d.themen; BILDER = b; sammeln();
   if (S.eigene.some((w) => w.p && !BILDER[w.p])) await alleBilder().catch(() => {});
-  zeigen(); bereitschaft().catch(console.error);
+  zeigen(); postHolen(); bereitschaft().catch(console.error);
 } catch (e) { console.error(e); seite.innerHTML = '<p class="warte">Die App konnte nicht geladen werden. Prüfe die Verbindung und lade die Seite neu.</p>'; }

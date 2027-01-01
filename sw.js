@@ -1,8 +1,8 @@
 // Hält die App offline bereit. Bei jeder Änderung an der App VERSION erhöhen.
-const VERSION = '7';
+const VERSION = '8';
 const HUELLE = 'daruma-huelle-' + VERSION, TEILE = 'daruma-teile-1';
 const DATEIEN = ['./', 'index.html', 'stil.css', 'manifest.webmanifest',
-  'js/app.js', 'js/abgleich.js', 'js/lernen.js', 'js/speicher.js', 'js/sprache.js', 'js/lesen.js', 'js/satz.js', 'js/uebersetzer.js', 'js/uebersetzer-worker.js', 'js/bilder.js', 'js/mikro-worklet.js', 'js/asr-worker.js', 'js/tts-worker.js',
+  'js/app.js', 'js/abgleich.js', 'js/lernen.js', 'js/speicher.js', 'js/postfach.js', 'js/sprache.js', 'js/lesen.js', 'js/satz.js', 'js/uebersetzer.js', 'js/uebersetzer-worker.js', 'js/bilder.js', 'js/mikro-worklet.js', 'js/asr-worker.js', 'js/tts-worker.js',
   'data/woerter.json', 'data/bilder.json', 'data/kanji.json', 'fonts/nunito-700.woff2', 'fonts/nunito-800.woff2', 'fonts/nunito-900.woff2', 'fonts/mplus-rounded-700.woff2',
   'img/symbol-192.png'];
 
